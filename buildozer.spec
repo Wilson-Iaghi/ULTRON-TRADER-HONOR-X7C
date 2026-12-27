@@ -6,7 +6,8 @@ source.dir = .
 source.include_exts = py,png,jpg,kv,json
 version = 1.0.2
 requirements = python3,kivy
-orientation = portrait\nicon.filename = assets/ultron_icon.png
+orientation = portrait
+icon.filename = assets/ultron_icon.png
 fullscreen = 0
 android.permissions = INTERNET,ACCESS_NETWORK_STATE
 android.api = 34
