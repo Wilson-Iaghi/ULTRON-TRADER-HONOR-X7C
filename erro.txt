@@ -1,0 +1,16 @@
+build	Build debug APK	﻿2026-12-27T17:26:33.3175377Z ##[group]Run buildozer android debug
+build	Build debug APK	2026-12-27T17:26:33.3175608Z ^[[36;1mbuildozer android debug^[[0m
+build	Build debug APK	2026-12-27T17:26:33.3190669Z shell: /usr/bin/bash -e {0}
+build	Build debug APK	2026-12-27T17:26:33.3190820Z env:
+build	Build debug APK	2026-12-27T17:26:33.3190998Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+build	Build debug APK	2026-12-27T17:26:33.3191271Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+build	Build debug APK	2026-12-27T17:26:33.3191521Z   pythonLocation: /opt/hostedtoolcache/Python/3.11.18/x64
+build	Build debug APK	2026-12-27T17:26:33.3191759Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib/pkgconfig
+build	Build debug APK	2026-12-27T17:26:33.3191991Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+build	Build debug APK	2026-12-27T17:26:33.3192204Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+build	Build debug APK	2026-12-27T17:26:33.3192418Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
+build	Build debug APK	2026-12-27T17:26:33.3192652Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib
+build	Build debug APK	2026-12-27T17:26:33.3192836Z ##[endgroup]
+build	Build debug APK	2026-12-27T17:26:33.4169527Z ^[[0m^[[1;31m# 1 error(s) found in the buildozer.spec^[[0m
+build	Build debug APK	2026-12-27T17:26:33.4170123Z [app] "portrait\nicon.filename = assets/ultron_icon.png" is not a valid  value for "orientation"
+build	Build debug APK	2026-12-27T17:26:33.4346186Z ##[error]Process completed with exit code 1.
