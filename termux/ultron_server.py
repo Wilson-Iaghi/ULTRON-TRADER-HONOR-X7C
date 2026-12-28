@@ -132,20 +132,142 @@ def loop():
                     STATE["error"] = str(e)
         time.sleep(60)
 
-PAGE = """<!doctype html><html lang=pt-BR><meta charset=utf-8>
-<meta name=viewport content="width=device-width,initial-scale=1">
+PAGE = """<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#070b16">
 <title>ULTRON TRADER — Simulação</title>
-<body style="font-family:sans-serif;background:#0b1020;color:#e8ecf6;padding:16px">
-<h2>🤖 ULTRON TRADER</h2><p>PAPER TRADING · dados públicos Binance · nenhuma ordem real</p>
-<p id=info>Carregando…</p><div id=m></div>
-<button onclick="fetch('/toggle',{method:'POST'}).then(load)">Iniciar/Pausar</button>
+<style>
+:root{--bg:#070b16;--panel:#10172b;--panel2:#151e36;--line:#24304f;--text:#edf1ff;--muted:#98a4c3;--green:#2ee59d;--red:#ff5c7a;--amber:#ffc857;--blue:#5ea8ff;--radius:18px}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:radial-gradient(900px 500px at 80% -10%,#1b2a55 0,transparent 60%),var(--bg);color:var(--text);padding:16px 14px 36px}
+.wrap{max-width:980px;margin:0 auto}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0 4px}
+.logo{width:46px;height:46px;border-radius:14px;background:linear-gradient(145deg,#5ea8ff,#8b5cf6);display:grid;place-items:center;font-size:24px;box-shadow:0 8px 24px #0008}
+h1{font-size:24px;margin:0;letter-spacing:.4px}.sub{color:var(--muted);font-size:13px;margin-top:2px}
+.badge{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.pill{border:1px solid var(--line);background:#0d1426;border-radius:999px;padding:7px 11px;font-size:12px;font-weight:700}
+.pill.sim{color:var(--amber);border-color:#5a4718}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);margin-right:6px;animation:pulse 1.6s infinite}
+.dot.off{background:var(--red);animation:none}@keyframes pulse{50%{opacity:.35}}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:16px 0}
+@media(min-width:720px){.grid{grid-template-columns:repeat(4,1fr)}}
+.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:var(--radius);padding:14px}
+.label{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.12em;font-weight:800}
+.value{font-size:22px;font-weight:850;margin-top:6px;word-break:break-word}.small{color:var(--muted);font-size:12px;margin-top:4px}
+.pos{color:var(--green)}.neg{color:var(--red)}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0 14px}
+button{border:0;border-radius:12px;padding:12px 16px;font-weight:850;font-size:14px;cursor:pointer;background:linear-gradient(145deg,#5ea8ff,#8b5cf6);color:white}
+button:active{transform:scale(.98)}.updated{color:var(--muted);font-size:13px}
+.alert{display:none;border-radius:14px;padding:12px 14px;margin:0 0 12px;font-size:14px;border:1px solid}
+.alert.err{display:block;background:#2a1020;border-color:#6e243c;color:#ffd7df}
+.alert.lock{display:block;background:#2a2110;border-color:#6e571f;color:#ffe9b0}
+h2{font-size:17px;margin:20px 0 10px}
+.markets{display:grid;grid-template-columns:1fr;gap:12px}@media(min-width:720px){.markets{grid-template-columns:1fr 1fr}}
+.market{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+.mtop{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.sym{font-size:19px;font-weight:900}.pair{color:var(--muted);font-size:12px;font-weight:700}
+.price{font-size:21px;font-weight:850;text-align:right}.price small{display:block;color:var(--muted);font-size:11px;font-weight:700}
+.signal{display:inline-block;margin-top:12px;border-radius:999px;padding:7px 11px;font-size:12px;font-weight:900;letter-spacing:.04em}
+.buy{background:#0d2b21;color:var(--green);border:1px solid #1d6b4d}.sell{background:#2b1020;color:var(--red);border:1px solid #6e243c}.wait{background:#1a233d;color:#b9c4e2;border:1px solid var(--line)}
+.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin-top:13px;font-size:13px}.meta span{color:var(--muted);display:block;font-size:11px;text-transform:uppercase;letter-spacing:.08em;font-weight:800}
+.scorebar{height:8px;background:#0a0f1f;border:1px solid var(--line);border-radius:99px;overflow:hidden;margin-top:6px}.scorebar i{display:block;height:100%;background:linear-gradient(90deg,var(--blue),#8b5cf6);border-radius:99px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}.chip{font-size:11px;font-weight:800;border:1px solid var(--line);background:#0d1426;color:#c7d2f2;border-radius:999px;padding:5px 8px}
+.reasons{margin:12px 0 0;padding-left:18px;color:#c2cbe4;font-size:13px;line-height:1.45}
+.empty{border:1px dashed var(--line);border-radius:var(--radius);padding:22px;text-align:center;color:var(--muted)}
+.list{display:grid;gap:8px}.item{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:11px 13px;font-size:13px;color:#c2cbe4}
+footer{color:var(--muted);font-size:12px;line-height:1.55;margin-top:24px;border-top:1px solid var(--line);padding-top:14px}
+</style>
+</head>
+<body><main class="wrap">
+<header>
+  <div class="logo">🤖</div>
+  <div><h1>ULTRON TRADER</h1><div class="sub">Análise a cada 1 minuto · candles de 15m · dados públicos da Binance</div></div>
+  <div class="badge"><span class="pill sim">SIMULAÇÃO</span><span class="pill" id="status"><span class="dot"></span>Carregando</span></div>
+</header>
+
+<section class="grid">
+  <div class="card"><div class="label">Saldo simulado</div><div class="value" id="balance">—</div><div class="small">USDT fictício</div></div>
+  <div class="card"><div class="label">PnL total</div><div class="value" id="pnl">—</div><div class="small">desde o início desta sessão</div></div>
+  <div class="card"><div class="label">PnL do dia</div><div class="value" id="daily">—</div><div class="small">trava em −1,50 USDT</div></div>
+  <div class="card"><div class="label">Posição</div><div class="value" id="position">—</div><div class="small" id="positionDetail">máximo de 1 por vez</div></div>
+</section>
+
+<div class="alert err" id="error"></div>
+<div class="alert lock" id="locked">🔒 Trava de perda diária ativa. O robô não abre novas posições simuladas hoje.</div>
+
+<div class="bar">
+  <button id="toggle" onclick="toggle()">Pausar análise</button>
+  <span class="updated" id="updated">Aguardando primeira análise…</span>
+</div>
+
+<h2>Mercados</h2>
+<section class="markets" id="markets"><div class="empty">Aguardando a primeira análise…</div></section>
+
+<h2>Últimos registros</h2>
+<section class="list" id="journal"><div class="empty">Nenhum sinal ou fechamento registrado ainda.</div></section>
+
+<footer>Paper trading: nenhuma ordem real é enviada e nenhuma chave de API é usada. Sinais são apenas simulação educacional; resultado passado não garante resultado futuro.</footer>
+</main>
 <script>
-async function load(){let d=await(await fetch('/api')).json();
-info.textContent='Saldo simulado: '+d.balance.toFixed(2)+' USDT · PnL do dia: '+(d.daily_pnl||0).toFixed(2)+(d.locked?' · 🔒 TRAVA DE PERDA DIÁRIA':'')+' · Posição: '+(d.position?d.position.symbol+' '+d.position.signal:'nenhuma')+' · Atualizado: '+(d.updated||'-')+(d.error?' · Erro: '+d.error:'');
-m.innerHTML=Object.entries(d.markets).map(([s,r])=>`<div style="background:#151c33;border-radius:12px;padding:12px;margin:10px 0">
-<b>${s}</b> — ${r.price??'-'}<br>Sinal: <b>${r.signal}</b> · Tendência: ${r.trend} · Score: ${r.score}<br>
-Padrões: ${(r.patterns||[]).join(', ')||'nenhum'}<br><small>${(r.reasons||[]).join(' ')}</small></div>`).join('')||'Aguardando primeira análise…'}
-load();setInterval(load,30000)</script></body></html>"""
+const ORDER=["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT","PEPEUSDT"];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt=(v,d=2)=>v==null||isNaN(v)?"—":Number(v).toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:d});
+const price=v=>{if(v==null||isNaN(v))return"—";const a=Math.abs(v);return fmt(v,a>=1000?2:a>=1?4:8)};
+const signed=v=>(v>0?"+":"")+fmt(v,2);
+const cls=v=>v>0?"pos":v<0?"neg":"";
+const signalClass=s=>s&&s.startsWith("COMPRA")?"buy":s&&s.startsWith("VENDA")?"sell":"wait";
+const signalText=s=>({"COMPRA_SIMULADA":"▲ COMPRA SIMULADA","VENDA_SIMULADA":"▼ VENDA SIMULADA","AGUARDAR":"● AGUARDAR"}[s]||s||"AGUARDAR");
+async function toggle(){await fetch("/toggle",{method:"POST"});load()}
+async function load(){
+  let d;
+  try{d=await(await fetch("/api",{cache:"no-store"})).json()}
+  catch(e){document.getElementById("error").textContent="Não consegui falar com o servidor local. Confira se o Termux continua aberto.";document.getElementById("error").style.display="block";return}
+  const running=d.running!==false;
+  document.getElementById("status").innerHTML='<span class="dot'+(running?"":" off")+'"></span>'+(running?"Rodando":"Pausado");
+  document.getElementById("toggle").textContent=running?"Pausar análise":"Retomar análise";
+  document.getElementById("balance").textContent=fmt(d.balance,2)+" USDT";
+  const pnl=document.getElementById("pnl");pnl.textContent=signed(d.pnl||0)+" USDT";pnl.className="value "+cls(d.pnl||0);
+  const daily=document.getElementById("daily");daily.textContent=signed(d.daily_pnl||0)+" USDT";daily.className="value "+cls(d.daily_pnl||0);
+  const p=d.position;
+  document.getElementById("position").textContent=p?p.symbol.replace("USDT",""):"Nenhuma";
+  document.getElementById("positionDetail").textContent=p?signalText(p.signal)+" · entrada "+price(p.entry):"máximo de 1 por vez";
+  document.getElementById("updated").textContent=d.updated?"Atualizado às "+d.updated+" · atualiza sozinho":"Aguardando primeira análise…";
+  const err=document.getElementById("error");
+  err.textContent=d.error?"Erro de rede/dados: "+d.error+" — ele tenta de novo no próximo minuto.":"";
+  err.style.display=d.error?"block":"none";
+  document.getElementById("locked").style.display=d.locked?"block":"none";
+  const entries=Object.entries(d.markets||{}).sort((a,b)=>ORDER.indexOf(a[0])-ORDER.indexOf(b[0]));
+  document.getElementById("markets").innerHTML=entries.length?entries.map(([s,r])=>{
+    const score=Math.max(0,Math.min(6,Number(r.score)||0));
+    const patterns=(r.patterns||[]).length?(r.patterns||[]).map(x=>'<span class="chip">'+esc(x.replaceAll("_"," "))+"</span>").join(""):'<span class="chip">sem padrão</span>';
+    const reasons=(r.reasons||[]).map(x=>"<li>"+esc(x)+"</li>").join("");
+    return `<article class="market">
+      <div class="mtop"><div><div class="sym">${esc(s.replace("USDT",""))}</div><div class="pair">${esc(s)} · 15m</div></div>
+      <div class="price">${price(r.price)}<small>USDT</small></div></div>
+      <span class="signal ${signalClass(r.signal)}">${signalText(r.signal)}</span>
+      <div class="meta">
+        <div><span>Tendência</span>${esc(r.trend||"—")}</div>
+        <div><span>Score ${score}/6 · compra ${r.buy_score??"—"} × venda ${r.sell_score??"—"}</span><div class="scorebar"><i style="width:${score/6*100}%"></i></div></div>
+        <div><span>Suporte</span>${price(r.support)}</div>
+        <div><span>Resistência</span>${price(r.resistance)}</div>
+        <div><span>Stop ref.</span>${price(r.stop_reference)}</div>
+        <div><span>Alvo ref.</span>${price(r.target_reference)}</div>
+      </div>
+      <div class="chips">${patterns}</div>
+      ${reasons?'<ul class="reasons">'+reasons+"</ul>":""}
+    </article>`}).join(""):'<div class="empty">Aguardando a primeira análise…</div>';
+  const journal=[...(d.journal||[])].slice(-6).reverse();
+  document.getElementById("journal").innerHTML=journal.length?journal.map(j=>{
+    const main=j.signal?signalText(j.signal):("Fechamento: "+esc(j.close_reason||""));
+    const extra=j.pnl!=null?' · PnL <b class="'+cls(j.pnl)+'">'+signed(j.pnl)+" USDT</b>":"";
+    return '<div class="item"><b>'+esc(j.symbol||"")+"</b> · "+main+extra+'<br><small>'+esc(j.time||"")+"</small></div>"
+  }).join(""):'<div class="empty">Nenhum sinal ou fechamento registrado ainda.</div>';
+}
+load();setInterval(load,15000);
+</script>
+</body>
+</html>"""
 
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
