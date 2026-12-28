@@ -86,3 +86,38 @@ class TestBackend(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFaixaA(unittest.TestCase):
+    def setUp(self):
+        self._state = json.loads(json.dumps(srv.STATE))
+        self.tmp = tempfile.TemporaryDirectory()
+        self._stop = srv.STOP_FILE
+        srv.STOP_FILE = os.path.join(self.tmp.name, "STOP")
+        srv.STATE.update({"balance": 50.0, "peak_balance": 50.0, "daily_pnl": 0.0,
+                          "daily_date": None, "weekly_pnl": 0.0, "weekly_key": None,
+                          "trades_today": 0, "trades_date": None,
+                          "cooldown_until": 0, "locked": False, "pair_blocks": {}})
+
+    def tearDown(self):
+        srv.STATE.clear(); srv.STATE.update(self._state)
+        srv.STOP_FILE = self._stop
+        self.tmp.cleanup()
+
+    def test_kill_switch(self):
+        self.assertNotIn("kill_switch_STOP", srv.protections())
+        open(srv.STOP_FILE, "w").close()
+        self.assertIn("kill_switch_STOP", srv.protections())
+
+    def test_limites(self):
+        srv.STATE["trades_today"] = srv.MAX_TRADES_DAY
+        srv.STATE["trades_date"] = srv.time.strftime("%Y-%m-%d")
+        self.assertIn("max_trades_dia", srv.protections())
+        srv.STATE["balance"] = 44.0  # -12% do pico de 50
+        self.assertIn("pausa_drawdown", srv.protections())
+
+    def test_validate_candles(self):
+        cs = [{"t": 0}, {"t": 900000}, {"t": 900000}, {"t": 3600000}]
+        issues = srv.validate_candles(cs, 900000)
+        self.assertIn("duplicado", issues)
+        self.assertIn("buraco", issues)

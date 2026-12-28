@@ -11,7 +11,7 @@ class T(unittest.TestCase):
         self.assertIn("ENGOLFO_ALTA",detect_patterns(cs))
     def test_analyze_poucos(self): self.assertEqual(analyze([c(1,1,1,1)]*5)["signal"],"AGUARDAR")
     def test_analyze_paper(self):
-        cs=[c(100+i*0.1,100.2+i*0.1,99.9+i*0.1,100.1+i*0.1) for i in range(60)]
+        cs=[c(100+i*0.1,100.2+i*0.1,99.9+i*0.1,100.1+i*0.1) for i in range(130)]
         r=analyze(cs,"ALTA",balance=50); self.assertEqual(r["execution"],"PAPER_ONLY"); self.assertLessEqual(r["risk_usdt"],0.5)
     def test_atr_veto(self):
         calm=[c(100,100.2,99.8,100) for _ in range(70)]
@@ -22,7 +22,7 @@ if __name__=="__main__": unittest.main()
 class TestFiltrosBacktest(unittest.TestCase):
     def _tendencia_com_pin(self):
         # alta forte (EMA separada) + pin bar de alta no fim, perto do suporte
-        cs=[c(100+i*0.3,100.4+i*0.3,99.8+i*0.3,100.3+i*0.3) for i in range(60)]
+        cs=[c(100+i*0.3,100.4+i*0.3,99.8+i*0.3,100.3+i*0.3) for i in range(130)]
         p=cs[-1]["close"]
         cs.append(c(p,p+0.05,p-2.0,p+0.02))
         return cs
@@ -40,3 +40,23 @@ class TestFiltrosBacktest(unittest.TestCase):
         cs=self._tendencia_com_pin()
         r=analyze(cs,"ALTA",balance=50,min_ema_sep_pct=0.0,atr_veto_factor=3.0)
         self.assertIn(r["signal"],("COMPRA_SIMULADA","AGUARDAR"))
+
+
+class TestFaixaA(unittest.TestCase):
+    def _serie(self, n):
+        return [c(100+i*0.3,100.4+i*0.3,99.8+i*0.3,100.3+i*0.3) for i in range(n)]
+    def test_warmup(self):
+        r=analyze(self._serie(50),"ALTA",balance=50)
+        self.assertEqual(r["signal"],"AGUARDAR")
+        self.assertTrue(any("warmup" in x for x in r["reasons"]))
+    def test_veto_custo_stop(self):
+        cs=self._serie(130); p=cs[-1]["close"]
+        cs.append(c(p,p+0.05,p-2.0,p+0.02))
+        r=analyze(cs,"ALTA",balance=50,min_stop_cost_multiple=999.0)
+        self.assertEqual(r["signal"],"AGUARDAR")
+        self.assertTrue(any("stop curto" in x for x in r["reasons"]) or
+                        r["score"]<4)
+    def test_warmup_dobrado_mesmo_sinal(self):
+        a=analyze(self._serie(130),"ALTA",balance=50)
+        b=analyze(self._serie(260),"ALTA",balance=50)
+        self.assertEqual(a["signal"],b["signal"])

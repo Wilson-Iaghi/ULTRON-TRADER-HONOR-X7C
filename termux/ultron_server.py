@@ -14,6 +14,7 @@ Backend:
 """
 import copy
 import json
+import random
 import os
 import threading
 import time
@@ -37,6 +38,10 @@ STATE = {
     "daily_pnl": 0.0, "daily_date": None, "consecutive_stops": 0,
     "cooldown_until": 0, "locked": False, "journal": [],
     "last_signal_key": None, "cycle_sec": None, "cycles": 0,
+    "peak_balance": 50.0, "trades_today": 0, "trades_date": None,
+    "weekly_pnl": 0.0, "weekly_key": None, "pair_blocks": {},
+    "protections": [], "kill_switch": False, "heartbeat": None,
+    "data_issues": {}, "vetoes": 0,
 }
 DAILY_LOSS_LIMIT = -1.50   # trava: -3% do saldo inicial de 50
 RISK_PCT = 0.005           # 0,5%/trade (backtest: metade do drawdown vs 1%)
@@ -44,13 +49,22 @@ TIMEFRAME = "15m"          # 15m venceu 5m no treino e no teste
 HOLD_SEC = 24 * 900        # saída por tempo: 24 candles de 15m = 6h
 FEE = 0.001                # taxa simulada por lado
 COOLDOWN_SEC = 1800        # 30 min após 2 stops seguidos
+# Faixa A6: proteções adicionais (inspiradas no Freqtrade, sem copiar código)
+MAX_TRADES_DAY = 3
+WEEKLY_LOSS_LIMIT = -4.50  # 3x a trava diária
+MAX_DRAWDOWN_PCT = 10.0    # pausa novas entradas se cair 10% do pico
+PAIR_BLOCK_SEC = 86400     # par bloqueado 24h após 2 stops nele
 LOCK = threading.Lock()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 JOURNAL = os.path.join(BASE_DIR, "diario_simulacao.json")
 STATE_FILE = os.path.join(BASE_DIR, "estado_simulacao.json")
 PERSIST_KEYS = ("balance", "pnl", "trades", "position", "daily_pnl", "daily_date",
                 "consecutive_stops", "cooldown_until", "locked", "journal",
-                "last_signal_key")
+                "last_signal_key", "peak_balance", "trades_today", "trades_date",
+                "weekly_pnl", "weekly_key", "pair_blocks", "vetoes")
+STOP_FILE = os.path.join(BASE_DIR, "STOP")  # A7: kill switch de arquivo
+_TREND_CACHE = {}  # A10: cache da tendência 1h até fechar o candle da hora
+_VETO_SEEN = set()  # A8: um registro por sinal vetado/candle
 
 
 def log(msg):
@@ -100,7 +114,7 @@ def fetch_klines_raw(symbol, interval, limit):
     last_error = None
     for host, wait in attempts:
         if wait:
-            time.sleep(wait)
+            time.sleep(wait + random.uniform(0, 0.3))
         req = urllib.request.Request(
             host + "/api/v3/klines?" + q,
             headers={"Accept": "application/json", "User-Agent": "UltronPaper/1.1"})
@@ -123,14 +137,38 @@ def klines(symbol, interval, limit=250):
             for x in rows if int(x[6]) < now_ms]  # só candles fechados
 
 
+def validate_candles(candles, step_ms):
+    """A10: detecta duplicado, buraco e candle fora de ordem."""
+    issues = []
+    seen = set()
+    prev = None
+    for c in candles:
+        if c["t"] in seen:
+            issues.append("duplicado")
+        seen.add(c["t"])
+        if prev is not None:
+            if c["t"] <= prev:
+                issues.append("fora_de_ordem")
+            elif c["t"] - prev > step_ms:
+                issues.append("buraco")
+        prev = c["t"]
+    return sorted(set(issues))
+
+
 def trend_1h(symbol):
+    cached = _TREND_CACHE.get(symbol)
+    if cached and time.time() < cached[1]:
+        return cached[0]
     c = klines(symbol, "1h", 60)
     closes = [x["close"] for x in c]
     e8, e21 = ema(closes, 8), ema(closes, 21)
+    trend = None
     if e8 and e21:
-        return "ALTA" if e8 > e21 and closes[-1] > e21 else (
+        trend = "ALTA" if e8 > e21 and closes[-1] > e21 else (
             "BAIXA" if e8 < e21 and closes[-1] < e21 else "LATERAL")
-    return None
+    if c:  # válido até fechar o próximo candle de 1h
+        _TREND_CACHE[symbol] = (trend, c[-1]["t"] / 1000 + 3600)
+    return trend
 
 
 def journal(entry):
@@ -150,16 +188,49 @@ def journal(entry):
         log(f"aviso: não consegui gravar o diário: {e}")
 
 
-def risk_gate():
+def protections(symbol=None):
+    """A6/A7: lista de proteções ativas que impedem novas entradas."""
     today = time.strftime("%Y-%m-%d")
+    week = time.strftime("%Y-%W")
+    active = []
     with LOCK:
         if STATE["daily_date"] != today:
             STATE["daily_date"] = today
             STATE["daily_pnl"] = 0.0
             STATE["locked"] = False
+        if STATE["trades_date"] != today:
+            STATE["trades_date"] = today
+            STATE["trades_today"] = 0
+        if STATE["weekly_key"] != week:
+            STATE["weekly_key"] = week
+            STATE["weekly_pnl"] = 0.0
+        STATE["peak_balance"] = max(STATE.get("peak_balance", 50.0), STATE["balance"])
         if STATE["daily_pnl"] <= DAILY_LOSS_LIMIT:
             STATE["locked"] = True
-        return STATE["locked"], time.time() < STATE["cooldown_until"]
+        if STATE["locked"]:
+            active.append("trava_perda_diaria")
+        if time.time() < STATE["cooldown_until"]:
+            active.append("cooldown_stops")
+        if STATE["trades_today"] >= MAX_TRADES_DAY:
+            active.append("max_trades_dia")
+        if STATE["weekly_pnl"] <= WEEKLY_LOSS_LIMIT:
+            active.append("trava_perda_semanal")
+        peak = STATE["peak_balance"]
+        if peak > 0 and (peak - STATE["balance"]) / peak * 100 >= MAX_DRAWDOWN_PCT:
+            active.append("pausa_drawdown")
+        if symbol and time.time() < STATE["pair_blocks"].get(symbol, 0):
+            active.append(f"par_bloqueado:{symbol}")
+    if os.path.exists(STOP_FILE):
+        active.append("kill_switch_STOP")
+    with LOCK:
+        STATE["protections"] = active
+        STATE["kill_switch"] = "kill_switch_STOP" in active
+    return active
+
+
+def risk_gate(symbol=None):
+    active = protections(symbol)
+    return bool(active), "cooldown_stops" in active
 
 
 def check_position(symbol, candles):
@@ -191,9 +262,15 @@ def check_position(symbol, candles):
         STATE["balance"] += pnl
         STATE["pnl"] += pnl
         STATE["daily_pnl"] += pnl
+        STATE["weekly_pnl"] = STATE.get("weekly_pnl", 0.0) + pnl
+        STATE["peak_balance"] = max(STATE.get("peak_balance", 50.0), STATE["balance"])
         STATE["trades"] = (STATE["trades"] + [
             {**pos, "exit": exitp, "pnl": round(pnl, 4), "reason": reason}])[-100:]
         if reason == "stop":
+            pair_stops = [t for t in STATE["trades"]
+                          if t["symbol"] == symbol and t["reason"] == "stop"]
+            if len(pair_stops) >= 2:
+                STATE["pair_blocks"][symbol] = time.time() + PAIR_BLOCK_SEC
             STATE["consecutive_stops"] += 1
             if STATE["consecutive_stops"] >= 2:
                 STATE["cooldown_until"] = time.time() + COOLDOWN_SEC
@@ -211,6 +288,12 @@ def fetch_and_analyze(symbol):
     candles = klines(symbol, TIMEFRAME)
     if not candles:
         raise ValueError("sem candles fechados")
+    issues = validate_candles(candles, 900_000)
+    with LOCK:
+        if issues:
+            STATE["data_issues"][symbol] = issues
+        else:
+            STATE["data_issues"].pop(symbol, None)
     try:
         higher = trend_1h(symbol)
     except Exception:
@@ -226,11 +309,26 @@ def fetch_and_analyze(symbol):
 def apply_result(symbol, candles, res):
     """Aplica o resultado em ordem, de forma serializada (máx. 1 posição)."""
     check_position(symbol, candles)
-    locked, cooling = risk_gate()
-    if locked or cooling:
+    active = protections(symbol)
+    if active and res["signal"] != "AGUARDAR":
+        journal({"symbol": symbol, "veto": "protecoes", "protections": active,
+                 "signal_barrado": res["signal"], "score": res["score"],
+                 "price": res["price"]})
+        with LOCK:
+            STATE["vetoes"] += 1
+    if active:
         res["signal"] = "AGUARDAR"
         res["reasons"] = res.get("reasons", []) + [
-            "Trava de risco ativa (perda diária ou cooldown)."]
+            "Proteção ativa: " + ", ".join(active) + "."]
+    # A8: sinal forte barrado por veto da estratégia também fica registrado
+    veto_reasons = [r for r in res.get("reasons", []) if r.startswith("Veto:")]
+    veto_key = (symbol, res["candle_t"])
+    if veto_reasons and res.get("score", 0) >= 4 and veto_key not in _VETO_SEEN:
+        _VETO_SEEN.add(veto_key)
+        journal({"symbol": symbol, "veto": veto_reasons, "score": res["score"],
+                 "patterns": res.get("patterns", []), "price": res["price"]})
+        with LOCK:
+            STATE["vetoes"] += 1
     sig_key = (symbol, res["candle_t"])
     opened = None
     with LOCK:
@@ -247,6 +345,7 @@ def apply_result(symbol, candles, res):
                     "symbol": symbol, "signal": res["signal"], "entry": res["price"],
                     "stop": res["stop_reference"], "target": res["target_reference"],
                     "qty": qty, "opened_at": time.time()}
+                STATE["trades_today"] = STATE.get("trades_today", 0) + 1
                 opened = copy.deepcopy(STATE["position"])
     if opened:
         journal({"symbol": symbol, "signal": res["signal"], "score": res["score"],
@@ -273,6 +372,7 @@ def run_cycle():
     elapsed = round(time.time() - started, 1)
     with LOCK:
         STATE["errors"] = errors
+        STATE["heartbeat"] = time.strftime("%H:%M:%S")
         STATE["cycle_sec"] = elapsed
         STATE["cycles"] += 1
         if results:
@@ -299,7 +399,10 @@ def loop():
                     STATE["error"] = str(e)
                 log(f"erro inesperado no ciclo: {e}")
                 elapsed = 0
-            time.sleep(max(5, CYCLE_SEC - elapsed))
+            # A10: acorda logo após virar o minuto (candle fecha no boundary)
+            now = time.time()
+            next_minute = int(now // 60 + 1) * 60 + 2
+            time.sleep(max(5, min(CYCLE_SEC, next_minute - now)))
         else:
             time.sleep(2)
 
@@ -404,7 +507,7 @@ async function load(){
   const p=d.position;
   document.getElementById("position").textContent=p?p.symbol.replace("USDT",""):"Nenhuma";
   document.getElementById("positionDetail").textContent=p?signalText(p.signal)+" · entrada "+price(p.entry):"máximo de 1 por vez";
-  document.getElementById("updated").textContent=d.updated?"Atualizado às "+d.updated+" · atualiza sozinho":"Aguardando primeira análise…";
+  document.getElementById("updated").textContent=(d.updated?"Atualizado às "+d.updated+" · atualiza sozinho":"Aguardando primeira análise…")+((d.protections||[]).length?" · ⛔ "+d.protections.join(", "):"")+(d.vetoes?" · vetos registrados: "+d.vetoes:"");
   const err=document.getElementById("error");
   err.textContent=d.error?"Erro de rede/dados: "+d.error+" — ele tenta de novo no próximo minuto.":"";
   err.style.display=d.error?"block":"none";
@@ -461,6 +564,10 @@ class H(BaseHTTPRequestHandler):
                 data = {"ok": True, "running": STATE["running"],
                         "updated": STATE["updated"], "cycles": STATE["cycles"],
                         "cycle_sec": STATE["cycle_sec"],
+                        "heartbeat": STATE["heartbeat"],
+                        "kill_switch": os.path.exists(STOP_FILE),
+                        "protections": STATE["protections"],
+                        "data_issues": STATE["data_issues"],
                         "errors": STATE["errors"]}
             self._send(200, json.dumps(data).encode(), "application/json")
         elif path in ("/", "/index.html"):

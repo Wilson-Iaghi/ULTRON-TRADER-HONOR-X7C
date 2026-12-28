@@ -5,6 +5,10 @@ Não envia ordens. Não busca dados por conta própria.
 """
 from statistics import mean
 
+WARMUP_CANDLES = 100  # warmup fixo: EMA recursiva estabiliza (faixa A9)
+COST_ROUND_TRIP_PCT = 0.30  # taxa 0,1%/lado + slippage 0,05%/lado
+MIN_STOP_COST_MULTIPLE = 3.0  # stop mínimo = 3x o custo round-trip (A5)
+
 def _body(c):
     return abs(c["close"] - c["open"])
 
@@ -64,13 +68,18 @@ def detect_patterns(candles):
     return patterns
 
 def analyze(candles, higher_timeframe=None, balance=50.0, risk_pct=0.01,
-            min_ema_sep_pct=0.2, atr_veto_factor=1.5, rr=1.5):
+            min_ema_sep_pct=0.2, atr_veto_factor=1.5, rr=1.5,
+            cost_round_trip_pct=COST_ROUND_TRIP_PCT,
+            min_stop_cost_multiple=MIN_STOP_COST_MULTIPLE,
+            warmup=WARMUP_CANDLES):
     """min_ema_sep_pct/atr_veto_factor: filtros validados em backtest (ver relatório).
-    Para reproduzir a configuração antiga: min_ema_sep_pct=0, atr_veto_factor=3.0."""
-    if len(candles) < 30:
-        return {"signal":"AGUARDAR", "score":0,
-                "reasons":["Aguardando pelo menos 30 candles fechados."],
-                "patterns":[], "risk_usdt":0.0}
+    Para reproduzir a configuração antiga: min_ema_sep_pct=0, atr_veto_factor=3.0,
+    min_stop_cost_multiple=0, warmup=30."""
+    if len(candles) < warmup:
+        return {"signal":"AGUARDAR", "score":0, "buy_score":0, "sell_score":0,
+                "trend":"LATERAL",
+                "reasons":[f"Veto: warmup incompleto ({len(candles)}/{warmup} candles)."],
+                "patterns":[], "risk_usdt":0.0, "execution":"PAPER_ONLY"}
 
     closes = [float(x["close"]) for x in candles]
     e8, e21 = ema(closes, 8), ema(closes, 21)
@@ -138,6 +147,15 @@ def analyze(candles, higher_timeframe=None, balance=50.0, risk_pct=0.01,
     if signal != "AGUARDAR" and atr_ratio > atr_veto_factor:
         signal = "AGUARDAR"; stop = None
         reasons.append(f"Veto: volatilidade anormal (ATR {atr_ratio:.1f}x o normal).")
+    stop_dist_pct = abs(price-stop)/price*100 if stop is not None and price else None
+    cost_r = (cost_round_trip_pct/stop_dist_pct) if stop_dist_pct else None
+    if signal != "AGUARDAR" and stop_dist_pct is not None and \
+            stop_dist_pct < min_stop_cost_multiple * cost_round_trip_pct:
+        reasons.append(
+            f"Veto: stop curto demais ({stop_dist_pct:.2f}% < "
+            f"{min_stop_cost_multiple:.0f}x custo de {cost_round_trip_pct:.2f}%; "
+            f"custo ≈ {cost_r:.2f}R).")
+        signal = "AGUARDAR"; stop = None
     risk_usdt = max(0.0, float(balance)) * min(max(float(risk_pct), 0), 0.01)
     distance = abs(price-stop) if stop is not None else 0
     quantity = risk_usdt / distance if distance > 0 else 0
@@ -149,6 +167,8 @@ def analyze(candles, higher_timeframe=None, balance=50.0, risk_pct=0.01,
         "stop_reference":stop,
         "target_reference": (price + (rr*abs(price-stop) if signal=="COMPRA_SIMULADA" else -rr*abs(price-stop))) if stop is not None else None,
         "ema_sep_pct":round(ema_sep_pct,3), "atr_ratio":round(atr_ratio,2),
+        "stop_dist_pct":round(stop_dist_pct,3) if stop_dist_pct is not None else None,
+        "cost_r":round(cost_r,3) if cost_r is not None else None,
         "risk_usdt":risk_usdt,
         "estimated_quantity":quantity, "reasons":reasons,
         "execution":"PAPER_ONLY"
