@@ -4,69 +4,172 @@
 Somente leitura de dados públicos da Binance. Sem chaves de API,
 sem ordens reais, sem promessa de lucro. Apenas biblioteca padrão.
 Uso: python ultron_server.py  -> http://127.0.0.1:8765
+
+Backend:
+- busca as 5 moedas em paralelo, com retry e host reserva da Binance;
+- falha em uma moeda não derruba o ciclo das outras;
+- saldo, PnL, posição e diário sobrevivem a reiniciar o servidor
+  (estado_simulacao.json, gravado de forma atômica);
+- /api para o painel e /health para conferir se está vivo.
 """
-import json, time, urllib.request, urllib.parse, threading, os
+import copy
+import json
+import os
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
 from strategy_engine import analyze, ema
 
-SYMBOLS = ["PEPEUSDT", "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT"]
-STATE = {"running": True, "balance": 50.0, "pnl": 0.0, "trades": [], "markets": {}, "updated": None, "error": None,
-         "position": None, "daily_pnl": 0.0, "daily_date": None, "consecutive_stops": 0, "cooldown_until": 0,
-         "locked": False, "journal": []}
-DAILY_LOSS_LIMIT = -1.50
-RISK_PCT = 0.005          # 0,5%/trade (backtest: metade do drawdown vs 1%)
-TIMEFRAME = "15m"         # 15m venceu 5m no treino e no teste
-HOLD_SEC = 24 * 900       # saída por tempo: 24 candles de 15m = 6h
-FEE = 0.001               # taxa simulada por lado   # trava: -3% do saldo inicial de 50
+SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "PEPEUSDT"]
+HOSTS = ["https://data-api.binance.vision", "https://api.binance.com"]
+PORT = int(os.environ.get("ULTRON_PORT", "8765"))
+CYCLE_SEC = 60
+REQUEST_TIMEOUT = 6
+
+STATE = {
+    "running": True, "balance": 50.0, "pnl": 0.0, "trades": [], "markets": {},
+    "updated": None, "error": None, "errors": {}, "position": None,
+    "daily_pnl": 0.0, "daily_date": None, "consecutive_stops": 0,
+    "cooldown_until": 0, "locked": False, "journal": [],
+    "last_signal_key": None, "cycle_sec": None, "cycles": 0,
+}
+DAILY_LOSS_LIMIT = -1.50   # trava: -3% do saldo inicial de 50
+RISK_PCT = 0.005           # 0,5%/trade (backtest: metade do drawdown vs 1%)
+TIMEFRAME = "15m"          # 15m venceu 5m no treino e no teste
+HOLD_SEC = 24 * 900        # saída por tempo: 24 candles de 15m = 6h
+FEE = 0.001                # taxa simulada por lado
 COOLDOWN_SEC = 1800        # 30 min após 2 stops seguidos
 LOCK = threading.Lock()
-JOURNAL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "diario_simulacao.json")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+JOURNAL = os.path.join(BASE_DIR, "diario_simulacao.json")
+STATE_FILE = os.path.join(BASE_DIR, "estado_simulacao.json")
+PERSIST_KEYS = ("balance", "pnl", "trades", "position", "daily_pnl", "daily_date",
+                "consecutive_stops", "cooldown_until", "locked", "journal",
+                "last_signal_key")
+
+
+def log(msg):
+    print(time.strftime("[%H:%M:%S]"), msg, flush=True)
+
+
+def atomic_write_json(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+def save_state():
+    """Persiste saldo/posição/diário para sobreviver a reiniciar o servidor."""
+    with LOCK:
+        data = {k: copy.deepcopy(STATE[k]) for k in PERSIST_KEYS}
+    try:
+        atomic_write_json(STATE_FILE, data)
+    except OSError as e:
+        log(f"aviso: não consegui salvar o estado: {e}")
+
+
+def load_state():
+    try:
+        with open(STATE_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    with LOCK:
+        for k in PERSIST_KEYS:
+            if k in data:
+                STATE[k] = data[k]
+        if isinstance(STATE.get("last_signal_key"), list):
+            STATE["last_signal_key"] = tuple(STATE["last_signal_key"])
+    log(f"estado restaurado: saldo {STATE['balance']:.2f} USDT, "
+        f"posição {STATE['position']['symbol'] if STATE['position'] else 'nenhuma'}")
+    return True
+
+
+def fetch_klines_raw(symbol, interval, limit):
+    """Busca candles com retry: host principal 2x, reserva 1x."""
+    q = urllib.parse.urlencode({"symbol": symbol, "interval": interval, "limit": limit})
+    attempts = [(HOSTS[0], 0), (HOSTS[0], 0.7), (HOSTS[1], 0.7)]
+    last_error = None
+    for host, wait in attempts:
+        if wait:
+            time.sleep(wait)
+        req = urllib.request.Request(
+            host + "/api/v3/klines?" + q,
+            headers={"Accept": "application/json", "User-Agent": "UltronPaper/1.1"})
+        try:
+            with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as r:
+                rows = json.load(r)
+            if not isinstance(rows, list) or not rows:
+                raise ValueError("resposta vazia da Binance")
+            return rows
+        except Exception as e:  # timeout, DNS, SSL, HTTP, JSON inválido
+            last_error = e
+    raise last_error
+
 
 def klines(symbol, interval, limit=250):
-    q = urllib.parse.urlencode({"symbol": symbol, "interval": interval, "limit": limit})
-    req = urllib.request.Request("https://data-api.binance.vision/api/v3/klines?" + q,
-                                 headers={"Accept": "application/json", "User-Agent": "UltronPaper/1.0"})
-    with urllib.request.urlopen(req, timeout=12) as r:
-        rows = json.load(r)
+    rows = fetch_klines_raw(symbol, interval, limit)
     now_ms = int(time.time() * 1000)
     return [{"t": int(x[0]), "open": float(x[1]), "high": float(x[2]), "low": float(x[3]),
              "close": float(x[4]), "volume": float(x[5])}
             for x in rows if int(x[6]) < now_ms]  # só candles fechados
+
 
 def trend_1h(symbol):
     c = klines(symbol, "1h", 60)
     closes = [x["close"] for x in c]
     e8, e21 = ema(closes, 8), ema(closes, 21)
     if e8 and e21:
-        return "ALTA" if e8 > e21 and closes[-1] > e21 else ("BAIXA" if e8 < e21 and closes[-1] < e21 else "LATERAL")
+        return "ALTA" if e8 > e21 and closes[-1] > e21 else (
+            "BAIXA" if e8 < e21 and closes[-1] < e21 else "LATERAL")
     return None
+
 
 def journal(entry):
     entry["time"] = time.strftime("%Y-%m-%d %H:%M:%S")
     with LOCK:
         STATE["journal"] = (STATE["journal"] + [entry])[-100:]
     try:
-        old = json.load(open(JOURNAL)) if os.path.exists(JOURNAL) else []
-    except Exception:
-        old = []
-    json.dump((old + [entry])[-500:], open(JOURNAL, "w"), ensure_ascii=False, indent=1)
+        try:
+            with open(JOURNAL, encoding="utf-8") as f:
+                old = json.load(f)
+            if not isinstance(old, list):
+                old = []
+        except (OSError, ValueError):
+            old = []
+        atomic_write_json(JOURNAL, (old + [entry])[-500:])
+    except OSError as e:
+        log(f"aviso: não consegui gravar o diário: {e}")
+
 
 def risk_gate():
     today = time.strftime("%Y-%m-%d")
     with LOCK:
         if STATE["daily_date"] != today:
-            STATE["daily_date"] = today; STATE["daily_pnl"] = 0.0; STATE["locked"] = False
+            STATE["daily_date"] = today
+            STATE["daily_pnl"] = 0.0
+            STATE["locked"] = False
         if STATE["daily_pnl"] <= DAILY_LOSS_LIMIT:
             STATE["locked"] = True
         return STATE["locked"], time.time() < STATE["cooldown_until"]
 
+
 def check_position(symbol, candles):
     """Fecha a posição simulada por stop/alvo/tempo e atualiza saldo/travas."""
     with LOCK:
-        pos = STATE["position"]
+        pos = copy.deepcopy(STATE["position"])
     if not pos or pos["symbol"] != symbol or not candles:
         return
-    last = candles[-1]; d = 1 if pos["signal"].startswith("COMPRA") else -1
+    last = candles[-1]
+    d = 1 if pos["signal"].startswith("COMPRA") else -1
     exitp = reason = None
     if d == 1 and last["low"] <= pos["stop"]:
         exitp, reason = pos["stop"], "stop"
@@ -82,10 +185,14 @@ def check_position(symbol, candles):
         return
     pnl = d * (exitp - pos["entry"]) * pos["qty"] - 2 * FEE * pos["entry"] * pos["qty"]
     with LOCK:
+        if not STATE["position"] or STATE["position"]["symbol"] != symbol:
+            return  # outra thread já fechou
         STATE["position"] = None
-        STATE["balance"] += pnl; STATE["pnl"] += pnl; STATE["daily_pnl"] += pnl
-        STATE["trades"] = (STATE["trades"] + [{**pos, "exit": exitp, "pnl": round(pnl, 4),
-                                                "reason": reason}])[-100:]
+        STATE["balance"] += pnl
+        STATE["pnl"] += pnl
+        STATE["daily_pnl"] += pnl
+        STATE["trades"] = (STATE["trades"] + [
+            {**pos, "exit": exitp, "pnl": round(pnl, 4), "reason": reason}])[-100:]
         if reason == "stop":
             STATE["consecutive_stops"] += 1
             if STATE["consecutive_stops"] >= 2:
@@ -93,44 +200,109 @@ def check_position(symbol, candles):
                 STATE["consecutive_stops"] = 0
         else:
             STATE["consecutive_stops"] = 0
-    journal({"symbol": symbol, "close_reason": reason, "exit": exitp, "pnl": round(pnl, 4)})
+    journal({"symbol": symbol, "close_reason": reason, "exit": exitp,
+             "pnl": round(pnl, 4)})
+    save_state()
+    log(f"posição fechada {symbol} por {reason}: PnL {pnl:+.4f} USDT")
+
+
+def fetch_and_analyze(symbol):
+    """Rede + análise de uma moeda. Erro aqui não derruba as outras."""
+    candles = klines(symbol, TIMEFRAME)
+    if not candles:
+        raise ValueError("sem candles fechados")
+    try:
+        higher = trend_1h(symbol)
+    except Exception:
+        higher = None  # sem confirmação 1h a análise segue, com aviso nos motivos
+    with LOCK:
+        balance = STATE["balance"]
+    res = analyze(candles, higher_timeframe=higher, balance=balance, risk_pct=RISK_PCT)
+    res["price"] = candles[-1]["close"]
+    res["candle_t"] = candles[-1]["t"]
+    return candles, res
+
+
+def apply_result(symbol, candles, res):
+    """Aplica o resultado em ordem, de forma serializada (máx. 1 posição)."""
+    check_position(symbol, candles)
+    locked, cooling = risk_gate()
+    if locked or cooling:
+        res["signal"] = "AGUARDAR"
+        res["reasons"] = res.get("reasons", []) + [
+            "Trava de risco ativa (perda diária ou cooldown)."]
+    sig_key = (symbol, res["candle_t"])
+    opened = None
+    with LOCK:
+        STATE["markets"][symbol] = res
+        has_pos = STATE["position"] is not None
+        if (res["signal"] in ("COMPRA_SIMULADA", "VENDA_SIMULADA") and not has_pos
+                and STATE.get("last_signal_key") != sig_key
+                and res.get("stop_reference") and res.get("target_reference")):
+            dist = abs(res["price"] - res["stop_reference"])
+            qty = min(res["risk_usdt"] / dist, STATE["balance"] / res["price"]) if dist > 0 else 0
+            if qty > 0:
+                STATE["last_signal_key"] = sig_key
+                STATE["position"] = {
+                    "symbol": symbol, "signal": res["signal"], "entry": res["price"],
+                    "stop": res["stop_reference"], "target": res["target_reference"],
+                    "qty": qty, "opened_at": time.time()}
+                opened = copy.deepcopy(STATE["position"])
+    if opened:
+        journal({"symbol": symbol, "signal": res["signal"], "score": res["score"],
+                 "patterns": res["patterns"], "price": res["price"],
+                 "reasons": res["reasons"]})
+        save_state()
+        log(f"posição simulada aberta {symbol} {res['signal']} @ {res['price']}")
+
+
+def run_cycle():
+    started = time.time()
+    results, errors = {}, {}
+    with ThreadPoolExecutor(max_workers=len(SYMBOLS)) as pool:
+        futures = {pool.submit(fetch_and_analyze, s): s for s in SYMBOLS}
+        for future, symbol in futures.items():
+            try:
+                results[symbol] = future.result()
+            except Exception as e:
+                errors[symbol] = str(e)
+    for symbol in SYMBOLS:  # aplica em ordem fixa, uma posição por vez
+        if symbol in results:
+            candles, res = results[symbol]
+            apply_result(symbol, candles, res)
+    elapsed = round(time.time() - started, 1)
+    with LOCK:
+        STATE["errors"] = errors
+        STATE["cycle_sec"] = elapsed
+        STATE["cycles"] += 1
+        if results:
+            STATE["updated"] = time.strftime("%H:%M:%S")
+            STATE["error"] = None
+        else:
+            first = next(iter(errors.values()), "sem dados")
+            STATE["error"] = first
+    if errors:
+        log(f"ciclo com falha em {', '.join(errors)} ({elapsed}s)")
+    else:
+        log(f"ciclo ok: {len(results)} moedas em {elapsed}s")
+    save_state()
+    return elapsed
+
 
 def loop():
     while True:
         if STATE["running"]:
             try:
-                for s in SYMBOLS:
-                    c = klines(s, TIMEFRAME)
-                    check_position(s, c)
-                    res = analyze(c, higher_timeframe=trend_1h(s), balance=STATE["balance"], risk_pct=RISK_PCT)
-                    res["price"] = c[-1]["close"] if c else None
-                    locked, cooling = risk_gate()
-                    if locked or cooling:
-                        res["signal"] = "AGUARDAR"
-                        res["reasons"] = res.get("reasons", []) + ["Trava de risco ativa (perda diária ou cooldown)."]
-                    with LOCK:
-                        STATE["markets"][s] = res
-                        has_pos = STATE["position"] is not None
-                    sig_key = (s, c[-1]["t"]) if c else None
-                    if (res["signal"] in ("COMPRA_SIMULADA", "VENDA_SIMULADA") and not has_pos
-                            and STATE.get("last_signal_key") != sig_key
-                            and res.get("stop_reference") and res.get("target_reference")):
-                        dist = abs(res["price"] - res["stop_reference"])
-                        qty = min(res["risk_usdt"] / dist, STATE["balance"] / res["price"]) if dist > 0 else 0
-                        with LOCK:
-                            STATE["last_signal_key"] = sig_key
-                            STATE["position"] = {"symbol": s, "signal": res["signal"],
-                                                 "entry": res["price"], "stop": res["stop_reference"],
-                                                 "target": res["target_reference"], "qty": qty,
-                                                 "opened_at": time.time()}
-                        journal({"symbol": s, "signal": res["signal"], "score": res["score"],
-                                 "patterns": res["patterns"], "price": res["price"], "reasons": res["reasons"]})
-                with LOCK:
-                    STATE["updated"] = time.strftime("%H:%M:%S"); STATE["error"] = None
-            except Exception as e:  # rede fora etc: registra e tenta de novo
+                elapsed = run_cycle()
+            except Exception as e:  # nunca deixa a thread morrer
                 with LOCK:
                     STATE["error"] = str(e)
-        time.sleep(60)
+                log(f"erro inesperado no ciclo: {e}")
+                elapsed = 0
+            time.sleep(max(5, CYCLE_SEC - elapsed))
+        else:
+            time.sleep(2)
+
 
 PAGE = """<!doctype html>
 <html lang="pt-BR">
@@ -270,21 +442,55 @@ load();setInterval(load,15000);
 </html>"""
 
 class H(BaseHTTPRequestHandler):
+    def _send(self, code, body, content_type):
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
-        if self.path == "/api":
-            with LOCK: body = json.dumps(STATE).encode()
-            self.send_response(200); self.send_header("Content-Type", "application/json")
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/api":
+            with LOCK:
+                body = json.dumps(copy.deepcopy(STATE), ensure_ascii=False).encode()
+            self._send(200, body, "application/json; charset=utf-8")
+        elif path == "/health":
+            with LOCK:
+                data = {"ok": True, "running": STATE["running"],
+                        "updated": STATE["updated"], "cycles": STATE["cycles"],
+                        "cycle_sec": STATE["cycle_sec"],
+                        "errors": STATE["errors"]}
+            self._send(200, json.dumps(data).encode(), "application/json")
+        elif path in ("/", "/index.html"):
+            self._send(200, PAGE.encode(), "text/html; charset=utf-8")
         else:
-            body = PAGE.encode()
-            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+            self._send(404, b"nao encontrado", "text/plain; charset=utf-8")
+
     def do_POST(self):
-        if self.path == "/toggle":
-            with LOCK: STATE["running"] = not STATE["running"]
-        self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
-    def log_message(self, *a): pass
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/toggle":
+            with LOCK:
+                STATE["running"] = not STATE["running"]
+                running = STATE["running"]
+            log("análise retomada" if running else "análise pausada")
+            self._send(200, json.dumps({"running": running}).encode(),
+                       "application/json")
+        else:
+            self._send(404, b"nao encontrado", "text/plain; charset=utf-8")
+
+    def log_message(self, *a):
+        pass
+
 
 if __name__ == "__main__":
+    load_state()
     threading.Thread(target=loop, daemon=True).start()
-    print("ULTRON (simulação) em http://127.0.0.1:8765 — Ctrl+C para parar")
-    ThreadingHTTPServer(("127.0.0.1", 8765), H).serve_forever()
+    print(f"ULTRON (simulação) em http://127.0.0.1:{PORT} — Ctrl+C para parar",
+          flush=True)
+    try:
+        ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
+    except KeyboardInterrupt:
+        save_state()
+        print("\nULTRON parado. Estado salvo.")
