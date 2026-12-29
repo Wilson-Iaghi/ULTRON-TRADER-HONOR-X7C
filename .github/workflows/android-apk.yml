@@ -1,10 +1,10 @@
-name: Build ULTRON Android APK
+name: Build ULTRON Android APK (Laboratorio)
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - master
+      - feature/android-modular-integration-lab
 
 jobs:
   build:
@@ -22,7 +22,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-
 
       - name: Install Android packages
         run: |
@@ -54,11 +53,17 @@ jobs:
           ANDROIDSDK: /usr/local/lib/android/sdk
           ANDROID_HOME: /usr/local/lib/android/sdk
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-        run: buildozer android debug
+        run: |
+          mkdir -p ~/.buildozer/android/platform
+          ln -sfn $ANDROID_SDK_ROOT ~/.buildozer/android/platform/android-sdk
+          mkdir -p $ANDROID_SDK_ROOT/tools/bin
+          ln -sfn $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager $ANDROID_SDK_ROOT/tools/bin/sdkmanager
+          ln -sfn $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/avdmanager $ANDROID_SDK_ROOT/tools/bin/avdmanager
+          buildozer android debug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ultron-trader-honor-x7c-apk
+          name: ultron-trader-honor-x7c-laboratorio
           path: bin/*.apk
           if-no-files-found: error
