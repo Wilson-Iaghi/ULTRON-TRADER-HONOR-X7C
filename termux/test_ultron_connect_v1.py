@@ -147,3 +147,25 @@ class TestV2Watch(unittest.TestCase):
         found = conn.watch(times=1, opener=boom, sleep=lambda s: None,
                            notifier=lambda t, x: None)
         self.assertEqual(found, [])
+
+
+class TestAuditoria(unittest.TestCase):
+    def test_url_validacao_estrita(self):
+        conn._validate_download_url(
+            "https://raw.githubusercontent.com/Wilson-Iaghi/x/master/a.md")
+        for bad in ("http://raw.githubusercontent.com/a.md",
+                    "https://raw.githubusercontent.com.evil.com/a.md",
+                    "https://user:pass@raw.githubusercontent.com/a.md",
+                    "https://raw.githubusercontent.com:8443/a.md",
+                    "nao-e-url", ""):
+            with self.assertRaises(conn.ConnectError):
+                conn._validate_download_url(bad)
+
+    def test_falha_de_escrita_avisa(self):
+        old = conn.INDEX_FILE
+        conn.INDEX_FILE = "/proc/nao-pode-escrever/index.json"
+        try:
+            with self.assertRaises(conn.ConnectError):
+                conn._save_index({})
+        finally:
+            conn.INDEX_FILE = old

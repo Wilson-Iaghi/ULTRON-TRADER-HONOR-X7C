@@ -84,6 +84,19 @@ def _safe_name(name):
     return base
 
 
+def _validate_download_url(url):
+    """Só HTTPS, host GitHub exato, sem userinfo e sem porta estranha."""
+    try:
+        parts = urlparse(url)
+        port = parts.port
+    except ValueError:
+        raise ConnectError("URL de download malformada; recusado.")
+    if (parts.scheme != "https" or parts.hostname not in ALLOWED_HOSTS
+            or parts.username or parts.password
+            or port not in (None, 443)):
+        raise ConnectError("URL de download fora do GitHub; recusado.")
+
+
 def read_task(name, opener=None):
     """Baixa e devolve o texto de uma tarefa. Nunca executa o conteúdo."""
     name = _safe_name(name)
@@ -91,9 +104,7 @@ def read_task(name, opener=None):
     if task is None:
         raise ConnectError(f"Tarefa não encontrada na inbox: {name}")
     url = task.get("download_url") or ""
-    host = urlparse(url).hostname
-    if host not in ALLOWED_HOSTS:
-        raise ConnectError("URL de download fora do GitHub; recusado.")
+    _validate_download_url(url)
     req = urllib.request.Request(url, headers={"User-Agent": "UltronConnect/1.0"})
     try:
         with (opener or urllib.request.urlopen)(req, timeout=15) as resp:
@@ -140,8 +151,8 @@ def _save_index(index):
     try:
         with open(INDEX_FILE, "w", encoding="utf-8") as f:
             json.dump(index, f, ensure_ascii=False, indent=2)
-    except OSError:
-        pass
+    except OSError as e:
+        raise ConnectError(f"Falha ao salvar o índice local: {e}")
 
 
 def register_message(name, origin="chatgpt", destination="muse"):
@@ -237,8 +248,8 @@ def _mark_seen(name):
     try:
         with open(INDEX_FILE, "w", encoding="utf-8") as f:
             json.dump(index, f, ensure_ascii=False, indent=2)
-    except OSError:
-        pass  # índice é conveniência, não pode quebrar a leitura
+    except OSError as e:
+        raise ConnectError(f"Falha ao salvar o índice local: {e}")  # índice é conveniência, não pode quebrar a leitura
 
 
 def make_draft(name, force=False, opener=None, destination="muse"):
@@ -264,6 +275,12 @@ def make_draft(name, force=False, opener=None, destination="muse"):
              f"## Resposta\n\n(preencher)\n")
     with open(path, "w", encoding="utf-8") as f:
         f.write(draft)
+    index = _load_index()
+    m = index.get("messages", {}).get(name)
+    if m is not None:
+        m.setdefault("events", []).append(
+            {"at": _now(), "event": f"rascunho:{destination}"})
+        _save_index(index)
     return path
 
 

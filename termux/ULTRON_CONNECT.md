@@ -47,3 +47,17 @@ respeitar o limite da API pública) e avisa no celular quando aparece
 tarefa nova, via Termux:API se instalado, senão no terminal. Não
 executa nada: a tarefa fica registrada como `[nova]` esperando a
 decisão do usuário. Ctrl+C encerra.
+
+## Validação no HONOR X7c (V1.5/V2)
+
+Numa sessão livre do Termux (sem parar o robô), um comando por vez:
+
+```bash
+cd ~/ultron && curl -fsSL -o ultron_connect_v1.py https://raw.githubusercontent.com/Wilson-Iaghi/ULTRON-TRADER-HONOR-X7C/master/termux/ultron_connect_v1.py && curl -fsSL -o test_ultron_connect_v1.py https://raw.githubusercontent.com/Wilson-Iaghi/ULTRON-TRADER-HONOR-X7C/master/termux/test_ultron_connect_v1.py && python -m unittest test_ultron_connect_v1 -v 2>&1 | tee validacao-connect.txt && python ultron_connect_v1.py sync && python ultron_connect_v1.py history
+```
+
+Sucesso: todos os testes OK, sync sem duplicar, history com estados.
+Para o aviso: `python ultron_connect_v1.py watch --vezes 1` roda um
+ciclo. Notificação no celular exige o app Termux:API instalado e o
+pacote `termux-api`; sem isso o aviso aparece só no terminal — não é
+garantido. Ctrl+C encerra o watch.
