@@ -38,3 +38,16 @@ cofre seguro (nunca por chat/GitHub).
 - Teste real isolado somente após autorização explícita (consome quota).
 - Push do protótipo somente com autorização específica.
 - Avaliação de qualidade em dados históricos separados, sem vazamento.
+
+## Atualização: conexão e primeiro teste real (2026-12-29)
+
+- Usuário conectou a chave pelo cofre seguro; Muse não viu o valor.
+- Verificação real: listagem de modelos OK; chamada de teste OK
+  (gemini-3.8-flash respondeu "conectado").
+- Primeiro teste de auditoria, autorizado pelo usuário, sobre snapshot
+  simulado (PEPEUSDT 15m, stop 0,8%, custo 0,30%, expectancy -0,107R):
+  1ª tentativa timeout (tratado como falha, sem resultado inventado);
+  2ª tentativa (gemini-3.5-flash-lite) devolveu JSON válido:
+  veredito REPROVADO, severidade alta, razões: expectancy negativa e
+  custo elevado vs stop no 15m. Coerente com os backtests.
+- Nenhuma decisão do robô foi alterada pela auditoria; paper trading.
