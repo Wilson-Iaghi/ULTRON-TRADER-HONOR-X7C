@@ -120,3 +120,30 @@ class TestV15(unittest.TestCase):
         with self.assertRaises(conn.ConnectError):
             conn.make_draft("2026-12-29-tarefa.md", force=True,
                             opener=fake_opener(TASKS), destination="ninguem")
+
+
+class TestV2Watch(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self._index = conn.INDEX_FILE
+        conn.INDEX_FILE = os.path.join(self.tmp.name, "index.json")
+
+    def tearDown(self):
+        conn.INDEX_FILE = self._index
+        self.tmp.cleanup()
+
+    def test_watch_avisa_uma_vez_sem_executar(self):
+        avisos = []
+        found = conn.watch(interval=1, times=2, opener=fake_opener(TASKS),
+                           sleep=lambda s: None,
+                           notifier=lambda t, x: avisos.append((t, x)))
+        self.assertEqual(found, ["2026-12-29-tarefa.md"])
+        self.assertEqual(len(avisos), 1)
+        self.assertIn("nada foi executado", avisos[0][1])
+
+    def test_watch_erro_de_rede_nao_quebra(self):
+        def boom(url, timeout=0):
+            raise conn.urllib.error.URLError("sem rede")
+        found = conn.watch(times=1, opener=boom, sleep=lambda s: None,
+                           notifier=lambda t, x: None)
+        self.assertEqual(found, [])

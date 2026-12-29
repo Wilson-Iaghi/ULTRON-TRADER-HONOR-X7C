@@ -34,3 +34,16 @@ O histórico fica em `.ultron_connect_index.json` no celular, com id,
 origem, destino, data de recebimento e eventos, sem duplicar mensagens.
 Rascunhos levam metadados e continuam locais: publicar é manual e
 autorizado pelo usuário.
+
+## V2 — aviso de tarefa nova
+
+```bash
+python ultron_connect_v1.py watch
+python ultron_connect_v1.py watch --intervalo 1800
+```
+
+Verifica a inbox a cada 15 minutos por padrão (mínimo 5 minutos, para
+respeitar o limite da API pública) e avisa no celular quando aparece
+tarefa nova, via Termux:API se instalado, senão no terminal. Não
+executa nada: a tarefa fica registrada como `[nova]` esperando a
+decisão do usuário. Ctrl+C encerra.

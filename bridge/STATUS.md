@@ -16,3 +16,7 @@ Atualizado em 2026-12-29.
 - ULTRON CONNECT V1.5 publicada (sync/history/status/draft com
   metadados; 10 testes do cliente e 28 na suíte, fora do celular);
   validação no aparelho pendente.
+- ULTRON CONNECT V2 publicada (watch de aviso de tarefa nova; 12
+  testes do cliente e 30 na suíte, fora do celular); validação no
+  aparelho pendente. Muse autorizado pelo usuário a checar a inbox
+  periodicamente e executar tarefas dentro das regras.

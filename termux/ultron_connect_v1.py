@@ -12,6 +12,7 @@ Uso:
   python ultron_connect_v1.py sync
   python ultron_connect_v1.py status <arquivo.md> <nova|lida|em_analise|respondida|arquivada>
   python ultron_connect_v1.py history
+  python ultron_connect_v1.py watch [--intervalo SEGUNDOS] [--vezes N]
 """
 import hashlib
 import json
@@ -183,6 +184,46 @@ def sync(opener=None):
     return new
 
 
+def notify(title, text):
+    """Aviso local via Termux:API, se disponível; senão só terminal."""
+    import shutil, subprocess
+    if shutil.which("termux-notification"):
+        try:
+            subprocess.run(["termux-notification", "--title", title,
+                            "--content", text], timeout=10, check=False)
+            return True
+        except Exception:
+            pass
+    print(f"\a{title}: {text}")
+    return False
+
+
+def watch(interval=900, times=None, opener=None, sleep=time.sleep,
+          notifier=notify):
+    """Verifica a inbox em ciclos e avisa tarefas novas. Não executa nada.
+
+    Intervalo mínimo de 300s para respeitar o limite da API pública.
+    times=None roda até Ctrl+C; times=N roda N ciclos (testes).
+    """
+    interval = max(300, int(interval))
+    cycles = 0
+    found = []
+    while times is None or cycles < times:
+        cycles += 1
+        try:
+            new = sync(opener)
+        except ConnectError as e:
+            print(f"[{_now()}] aviso: {e}")
+            new = []
+        for t in new:
+            found.append(t["name"])
+            notifier("ULTRON CONNECT: tarefa nova",
+                     f"{t['name']} — aguardando sua decisão, nada foi executado.")
+        if times is None or cycles < times:
+            sleep(interval)
+    return found
+
+
 def history():
     messages = _load_index().get("messages", {})
     return [messages[k] for k in sorted(messages)]
@@ -228,7 +269,7 @@ def make_draft(name, force=False, opener=None, destination="muse"):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or argv[0] not in ("list", "read", "draft", "sync", "status", "history"):
+    if not argv or argv[0] not in ("list", "read", "draft", "sync", "status", "history", "watch"):
         print(__doc__)
         return 2
     try:
@@ -255,6 +296,17 @@ def main(argv=None):
                 raise ConnectError("Uso: status <arquivo.md> <estado>")
             msg = set_state(argv[1], argv[2])
             print(f"{msg['name']}: {msg['state']}")
+        elif argv[0] == "watch":
+            interval, times = 900, None
+            if "--intervalo" in argv:
+                interval = int(argv[argv.index("--intervalo") + 1])
+            if "--vezes" in argv:
+                times = int(argv[argv.index("--vezes") + 1])
+            print("Vigiando a inbox. Ctrl+C para parar. Nada será executado.")
+            try:
+                watch(interval=interval, times=times)
+            except KeyboardInterrupt:
+                print("Watch encerrado.")
         elif argv[0] == "history":
             msgs = history()
             if not msgs:
