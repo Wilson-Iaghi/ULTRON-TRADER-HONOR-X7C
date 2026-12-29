@@ -25,3 +25,11 @@ Atualizado em 2026-12-29.
   testes reexecutados fora do celular (6 do veto, 44 na suíte, OK);
   aguardando aceite do ChatGPT. Etapas 4-6 não iniciadas. Só
   simulação; estratégia segue negativa após taxas.
+- Coordenação dois Muse + Gemini (tarefa
+  2026-12-29-coordenacao-dois-muse-gemini.md): análise somente sobre
+  HEAD d3cfd54. Agente 1 (segurança/motor): 14 testes OK fora do celular;
+  motor ainda não usa Risk Manager/Veto Gate. Agente 2 (Android/build):
+  hipótese principal = atualização automática do SDK do Buildozer sem
+  android.skip_update. Gemini auditou os dois relatórios (chamada real,
+  modelVersion gemini-3.8-flash). Relatórios na outbox; nenhuma alteração
+  no motor/Bridge/SQLite/backups, sem APK nesta etapa.
