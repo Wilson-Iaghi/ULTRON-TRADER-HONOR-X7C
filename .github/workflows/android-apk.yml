@@ -55,8 +55,8 @@ jobs:
           ANDROID_HOME: /usr/local/lib/android/sdk
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
         run: |
-          mkdir -p ~/.buildozer/android/platform/android-sdk/build-tools
-          ln -sfn $ANDROID_SDK_ROOT/build-tools/35.0.0 ~/.buildozer/android/platform/android-sdk/build-tools/35.0.0
+          mkdir -p ~/.buildozer/android/platform
+          ln -sfn $ANDROID_SDK_ROOT ~/.buildozer/android/platform/android-sdk
           buildozer android debug
 
       - name: Upload APK
