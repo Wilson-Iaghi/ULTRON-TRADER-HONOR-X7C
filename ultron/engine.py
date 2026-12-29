@@ -1,5 +1,12 @@
-import json, os, time, urllib.parse, urllib.request
+import json, os, threading, time, urllib.parse, urllib.request
 from datetime import datetime, timezone
+
+from ultron.risk_manager import size_position
+from ultron.sentinel import check as sentinel_check
+from ultron.veto_gate import decide as veto_decide
+
+# Trava no núcleo, não só na interface: este motor nunca envia ordem real.
+PAPER_ONLY = True
 
 BASE = "https://api.binance.com"
 
@@ -77,7 +84,14 @@ def indicators(klines):
     }
 
 class UltronEngine:
-    def __init__(self):
+    paper_only = PAPER_ONLY
+
+    def __init__(self, sentinel_fn=None, risk_fn=None):
+        # Injetáveis para teste; padrão é a camada de segurança real.
+        self._sentinel_fn = sentinel_fn or sentinel_check
+        self._risk_fn = risk_fn or size_position
+        self._lock = threading.RLock()
+        self.last_decision = None
         self.initial = 50.0
         self.cash = 50.0
         self.position = None
@@ -117,6 +131,11 @@ class UltronEngine:
         return chosen
 
     def _paper_pepe(self, row, sig):
+        # Serializa decisão/abertura/fechamento: sem corrida entre threads.
+        with self._lock:
+            return self._paper_pepe_locked(row, sig)
+
+    def _paper_pepe_locked(self, row, sig):
         price = sig["price"]
         candle_id = row[0]
         if self.last_pepe_candle == candle_id:
@@ -136,22 +155,54 @@ class UltronEngine:
                 self.cash += proceeds * (1-self.fee)
                 self.position = None
                 return "Posição fechada: " + reason
-        if not self.position and sig["buy"]:
-            equity = self.cash
-            stop_distance = sig["atr"] * 1.5
-            if stop_distance <= 0:
-                return "Stop inválido"
-            qty = min((equity*self.risk)/stop_distance,
-                      self.cash/(price*(1+self.fee)))
-            fill = price*(1+self.slippage)
-            total = qty*fill*(1+self.fee)
-            if qty > 0 and total <= self.cash:
-                self.cash -= total
-                stop = fill-stop_distance
-                self.position = {"entry": fill, "qty": qty, "stop": stop,
-                                 "target": fill+2*stop_distance}
-                return "Compra PEPE simulada"
+        if not self.position and sig.get("buy") is True:
+            return self._try_entry(sig)
         return "Sem operação"
+
+    def _try_entry(self, sig):
+        """Entrada simulada só com aprovação de Sentinel E Risk.
+
+        Fail-closed: erro, ausência ou resposta inválida de qualquer
+        controle bloqueia, sem tocar caixa nem posição. Nenhum voto
+        (sinal do engine, agentes, Gemini) sobrepõe o veto.
+        """
+        sizing = {}
+
+        def risk_control():
+            try:
+                sizing.update(self._risk_fn(
+                    self.cash, sig.get("price"), sig.get("atr"),
+                    risk_fraction=self.risk, fee=self.fee,
+                    slippage=self.slippage))
+            except Exception as exc:
+                return {"liberado": False,
+                        "motivo": f"erro:{type(exc).__name__}:{exc}"[:200],
+                        "paper_only": PAPER_ONLY}
+            ok = (sizing.get("paper_only") is True
+                  and sizing.get("within_risk_limit") is True
+                  and sizing.get("affordability_ok") is True
+                  and sizing.get("quantity", 0) > 0
+                  and sizing.get("entry_cost", 0) <= self.cash)
+            return {"liberado": ok,
+                    "motivo": "ok" if ok else "fora_dos_limites",
+                    "paper_only": PAPER_ONLY}
+
+        decision = veto_decide(
+            {"engine_signal": True},
+            lambda: self._sentinel_fn(sig, self.cash,
+                                      day_start_equity=self.day_start),
+            risk_control)
+        self.last_decision = decision
+        if not decision["entrada_simulada"]:
+            who = decision.get("responsavel", "veto")
+            label = "Sentinel" if who == "sentinel" else "Risk"
+            return f"Bloqueado pelo {label} (paper trading)"
+        self.cash -= sizing["entry_cost"]
+        self.position = {"entry": sizing["entry_fill"],
+                         "qty": sizing["quantity"],
+                         "stop": sizing["stop_price"],
+                         "target": sizing["target_price"]}
+        return "Compra PEPE simulada"
 
     def scan_once(self):
         symbols = self.get_symbols()
