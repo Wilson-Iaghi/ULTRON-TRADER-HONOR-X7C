@@ -83,3 +83,40 @@ class TestConnect(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestV15(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self._index, self._drafts = conn.INDEX_FILE, conn.DRAFTS_DIR
+        conn.INDEX_FILE = os.path.join(self.tmp.name, "index.json")
+        conn.DRAFTS_DIR = os.path.join(self.tmp.name, "outbox_drafts")
+
+    def tearDown(self):
+        conn.INDEX_FILE, conn.DRAFTS_DIR = self._index, self._drafts
+        self.tmp.cleanup()
+
+    def test_sync_dedup_e_estados(self):
+        new = conn.sync(fake_opener(TASKS))
+        self.assertEqual(len(new), 1)
+        self.assertEqual(conn.sync(fake_opener(TASKS)), [])  # sem duplicar
+        msg = conn.history()[0]
+        self.assertEqual(msg["state"], "nova")
+        self.assertTrue(msg["id"])
+        self.assertEqual(msg["origin"], "chatgpt")
+        conn.read_task("2026-12-29-tarefa.md", fake_opener(TASKS))
+        self.assertEqual(conn.history()[0]["state"], "lida")
+        conn.set_state("2026-12-29-tarefa.md", "em_analise")
+        self.assertEqual(conn.history()[0]["state"], "em_analise")
+        with self.assertRaises(conn.ConnectError):
+            conn.set_state("2026-12-29-tarefa.md", "voando")
+
+    def test_rascunho_com_metadados_e_destino(self):
+        path = conn.make_draft("2026-12-29-tarefa.md",
+                               opener=fake_opener(TASKS), destination="chatgpt")
+        text = open(path, encoding="utf-8").read()
+        self.assertIn("destino: chatgpt", text)
+        self.assertIn("id:", text)
+        with self.assertRaises(conn.ConnectError):
+            conn.make_draft("2026-12-29-tarefa.md", force=True,
+                            opener=fake_opener(TASKS), destination="ninguem")

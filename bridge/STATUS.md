@@ -13,3 +13,6 @@ Atualizado em 2026-12-29.
   completa fora do celular; instalação no HONOR X7c confirmada pelo
   usuário em 2026-12-29, com 7 testes OK no aparelho (informação do
   usuário, print conferido pelo Muse).
+- ULTRON CONNECT V1.5 publicada (sync/history/status/draft com
+  metadados; 10 testes do cliente e 28 na suíte, fora do celular);
+  validação no aparelho pendente.

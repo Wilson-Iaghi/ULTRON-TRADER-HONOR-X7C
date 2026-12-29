@@ -8,10 +8,15 @@ no GitHub, não usa token (repositório público) e não toca no robô trader.
 Uso:
   python ultron_connect_v1.py list
   python ultron_connect_v1.py read <arquivo.md>
-  python ultron_connect_v1.py draft <arquivo.md> [--force]
+  python ultron_connect_v1.py draft <arquivo.md> [--force] [--para muse|chatgpt]
+  python ultron_connect_v1.py sync
+  python ultron_connect_v1.py status <arquivo.md> <nova|lida|em_analise|respondida|arquivada>
+  python ultron_connect_v1.py history
 """
+import hashlib
 import json
 import os
+import time
 import sys
 import urllib.error
 import urllib.request
@@ -103,6 +108,10 @@ def read_task(name, opener=None):
     except UnicodeDecodeError as e:
         raise ConnectError("Conteúdo inválido: a tarefa não é texto UTF-8.") from e
     _mark_seen(name)
+    register_message(name)
+    msg = _load_index().get("messages", {}).get(name, {})
+    if msg.get("state") == "nova":
+        set_state(name, "lida")
     return text
 
 
@@ -113,6 +122,70 @@ def _load_index():
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+STATES = ("nova", "lida", "em_analise", "respondida", "arquivada")
+
+
+def _now():
+    return time.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+
+def _message_id(name):
+    return hashlib.sha256(name.encode("utf-8")).hexdigest()[:12]
+
+
+def _save_index(index):
+    try:
+        with open(INDEX_FILE, "w", encoding="utf-8") as f:
+            json.dump(index, f, ensure_ascii=False, indent=2)
+    except OSError:
+        pass
+
+
+def register_message(name, origin="chatgpt", destination="muse"):
+    """Registra a mensagem no histórico local, sem duplicar."""
+    index = _load_index()
+    messages = index.setdefault("messages", {})
+    if name not in messages:
+        messages[name] = {
+            "id": _message_id(name), "name": name, "origin": origin,
+            "destination": destination, "received_at": _now(),
+            "state": "nova",
+            "events": [{"at": _now(), "event": "recebida"}]}
+        _save_index(index)
+    return messages[name]
+
+
+def set_state(name, state):
+    name = _safe_name(name)
+    if state not in STATES:
+        raise ConnectError(f"Estado inválido: {state}. Use: {', '.join(STATES)}")
+    index = _load_index()
+    messages = index.setdefault("messages", {})
+    if name not in messages:
+        register_message(name)
+        index = _load_index(); messages = index["messages"]
+    messages[name]["state"] = state
+    messages[name].setdefault("events", []).append(
+        {"at": _now(), "event": f"estado:{state}"})
+    _save_index(index)
+    return messages[name]
+
+
+def sync(opener=None):
+    """Verifica a inbox e registra mensagens novas. Devolve as novas."""
+    tasks = list_tasks(opener)
+    known = set(_load_index().get("messages", {}))
+    new = [t for t in tasks if t["name"] not in known]
+    for t in tasks:
+        register_message(t["name"])
+    return new
+
+
+def history():
+    messages = _load_index().get("messages", {})
+    return [messages[k] for k in sorted(messages)]
 
 
 def _mark_seen(name):
@@ -127,7 +200,7 @@ def _mark_seen(name):
         pass  # índice é conveniência, não pode quebrar a leitura
 
 
-def make_draft(name, force=False, opener=None):
+def make_draft(name, force=False, opener=None, destination="muse"):
     """Gera rascunho local de resposta. Não publica nada."""
     name = _safe_name(name)
     os.makedirs(DRAFTS_DIR, exist_ok=True)
@@ -136,10 +209,16 @@ def make_draft(name, force=False, opener=None):
         raise ConnectError(
             f"Rascunho já existe: {path}\n"
             "Use --force para sobrescrever, ou apague o arquivo antes.")
+    if destination not in ("muse", "chatgpt"):
+        raise ConnectError("Destino inválido: use muse ou chatgpt.")
     content = read_task(name, opener)
+    msg = register_message(name)
     draft = (f"# Resposta: {name}\n\n"
-             f"<!-- Rascunho local gerado pelo ULTRON CONNECT V1. "
-             f"Nada foi publicado. -->\n\n"
+             f"<!-- Rascunho local ULTRON CONNECT. Nada foi publicado. -->\n"
+             f"- id: {msg['id']}\n- origem: {msg['origin']}\n"
+             f"- destino: {destination}\n- recebida_em: {msg['received_at']}\n"
+             f"- estado: {msg['state']}\n- rascunho_em: {_now()}\n"
+             f"- testes: (registrar comando e resultado)\n\n"
              f"## Tarefa recebida\n\n{content}\n\n"
              f"## Resposta\n\n(preencher)\n")
     with open(path, "w", encoding="utf-8") as f:
@@ -149,7 +228,7 @@ def make_draft(name, force=False, opener=None):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or argv[0] not in ("list", "read", "draft"):
+    if not argv or argv[0] not in ("list", "read", "draft", "sync", "status", "history"):
         print(__doc__)
         return 2
     try:
@@ -157,18 +236,42 @@ def main(argv=None):
             tasks = list_tasks()
             if not tasks:
                 print("Inbox vazia: nenhuma tarefa Markdown em bridge/inbox/.")
-            seen = set(_load_index().get("seen", []))
+            messages = _load_index().get("messages", {})
             for t in tasks:
-                mark = " (já consultada)" if t["name"] in seen else ""
-                print(f"- {t['name']}{mark}\n  {t['html_url']}")
+                state = messages.get(t["name"], {}).get("state", "nova")
+                print(f"- [{state}] {t['name']}\n  {t['html_url']}")
         elif argv[0] == "read":
             if len(argv) < 2:
                 raise ConnectError("Uso: read <arquivo.md>")
             print(read_task(argv[1]))
+        elif argv[0] == "sync":
+            new = sync()
+            if not new:
+                print("Sincronizado: nenhuma mensagem nova.")
+            for t in new:
+                print(f"Nova: {t['name']}")
+        elif argv[0] == "status":
+            if len(argv) < 3:
+                raise ConnectError("Uso: status <arquivo.md> <estado>")
+            msg = set_state(argv[1], argv[2])
+            print(f"{msg['name']}: {msg['state']}")
+        elif argv[0] == "history":
+            msgs = history()
+            if not msgs:
+                print("Histórico local vazio. Rode sync primeiro.")
+            for m in msgs:
+                print(f"- [{m['state']}] {m['name']} id={m['id']} "
+                      f"{m['origin']}->{m['destination']} {m['received_at']}")
         else:
             if len(argv) < 2:
-                raise ConnectError("Uso: draft <arquivo.md> [--force]")
-            path = make_draft(argv[1], force="--force" in argv)
+                raise ConnectError("Uso: draft <arquivo.md> [--force] [--para muse|chatgpt]")
+            dest = "muse"
+            if "--para" in argv:
+                i = argv.index("--para")
+                if i + 1 >= len(argv):
+                    raise ConnectError("Uso: --para muse|chatgpt")
+                dest = argv[i + 1]
+            path = make_draft(argv[1], force="--force" in argv, destination=dest)
             print(f"Rascunho local criado: {path}\nNada foi publicado.")
     except ConnectError as e:
         print(f"Erro: {e}", file=sys.stderr)
