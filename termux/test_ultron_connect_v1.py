@@ -1,0 +1,79 @@
+import io
+import json
+import os
+import tempfile
+import unittest
+import urllib.error
+
+import ultron_connect_v1 as conn
+
+TASKS = [
+    {"name": "2026-12-29-tarefa.md", "type": "file", "size": 10,
+     "download_url": "https://raw.githubusercontent.com/x/y/master/bridge/inbox/2026-12-29-tarefa.md",
+     "html_url": "https://github.com/x/y/blob/master/bridge/inbox/2026-12-29-tarefa.md"},
+    {"name": "notas.txt", "type": "file", "size": 3,
+     "download_url": "https://raw.githubusercontent.com/x/y/notas.txt",
+     "html_url": "https://github.com/x/y/notas.txt"},
+]
+
+
+def fake_opener(payload, raw=b"# Tarefa\n\nconteudo\n"):
+    def opener(req, timeout=None):
+        url = req.full_url
+        body = raw if "raw.githubusercontent" in url else json.dumps(payload).encode()
+        return io.BytesIO(body)
+    return opener
+
+
+class TestConnect(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self._index, self._drafts = conn.INDEX_FILE, conn.DRAFTS_DIR
+        conn.INDEX_FILE = os.path.join(self.tmp.name, "index.json")
+        conn.DRAFTS_DIR = os.path.join(self.tmp.name, "outbox_drafts")
+
+    def tearDown(self):
+        conn.INDEX_FILE, conn.DRAFTS_DIR = self._index, self._drafts
+        self.tmp.cleanup()
+
+    def test_listagem_so_markdown(self):
+        tasks = conn.list_tasks(fake_opener(TASKS))
+        self.assertEqual([t["name"] for t in tasks], ["2026-12-29-tarefa.md"])
+
+    def test_inbox_vazia(self):
+        self.assertEqual(conn.list_tasks(fake_opener([])), [])
+
+    def test_leitura_e_indice(self):
+        text = conn.read_task("2026-12-29-tarefa.md", fake_opener(TASKS))
+        self.assertIn("conteudo", text)
+        self.assertIn("2026-12-29-tarefa.md", conn._load_index()["seen"])
+
+    def test_falha_de_rede(self):
+        def boom(req, timeout=None):
+            raise urllib.error.URLError("sem rede")
+        with self.assertRaises(conn.ConnectError):
+            conn.list_tasks(boom)
+
+    def test_limite_requisicoes(self):
+        def limited(req, timeout=None):
+            raise urllib.error.HTTPError(req.full_url, 403, "rate", None, None)
+        with self.assertRaisesRegex(conn.ConnectError, "Limite"):
+            conn.list_tasks(limited)
+
+    def test_rascunho_local_sem_sobrescrever(self):
+        path = conn.make_draft("2026-12-29-tarefa.md", opener=fake_opener(TASKS))
+        self.assertTrue(os.path.exists(path))
+        with self.assertRaises(conn.ConnectError):
+            conn.make_draft("2026-12-29-tarefa.md", opener=fake_opener(TASKS))
+        conn.make_draft("2026-12-29-tarefa.md", force=True, opener=fake_opener(TASKS))
+
+    def test_nome_invalido_e_conteudo_invalido(self):
+        with self.assertRaises(conn.ConnectError):
+            conn.read_task("../segredo.md", fake_opener(TASKS))
+        with self.assertRaises(conn.ConnectError):
+            conn.read_task("2026-12-29-tarefa.md",
+                           fake_opener(TASKS, raw=b"\xff\xfe\x00"))
+
+
+if __name__ == "__main__":
+    unittest.main()
