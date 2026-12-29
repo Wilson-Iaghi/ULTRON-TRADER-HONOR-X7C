@@ -6,7 +6,7 @@ resposta. Não executa conteúdo recebido, não publica nada, não usa token.
 ## Instalar no HONOR X7c (Termux)
 
 ```bash
-cd ~/ultron && curl -fsSL -o ultron_connect_v1.py https://raw.githubusercontent.com/Wilson-Iaghi/ULTRON-TRADER-HONOR-X7C/master/termux/ultron_connect_v1.py && curl -fsSL -o test_ultron_connect_v1.py https://raw.githubusercontent.com/Wilson-Iaghi/ULTRON-TRADER-HONOR-X7C/master/termux/test_ultron_connect_v1.py && python -m unittest test_ultron_connect_v1 -v
+mkdir -p ~/ultron && cd ~/ultron && curl -fsSL -o ultron_connect_v1.py https://raw.githubusercontent.com/Wilson-Iaghi/ULTRON-TRADER-HONOR-X7C/master/termux/ultron_connect_v1.py && curl -fsSL -o test_ultron_connect_v1.py https://raw.githubusercontent.com/Wilson-Iaghi/ULTRON-TRADER-HONOR-X7C/master/termux/test_ultron_connect_v1.py && python -m unittest test_ultron_connect_v1 -v
 ```
 
 ## Usar

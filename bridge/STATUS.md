@@ -8,5 +8,8 @@ Atualizado em 2026-12-29.
 - Experimento 1h: expectancy -0,043R. Continua negativo; só simulação.
 - Ponte via GitHub criada nesta pasta (bridge/).
 - ULTRON CONNECT V1: cliente Termux de leitura da inbox publicado
-  (termux/ultron_connect_v1.py, 25 testes OK no total); instalação
-  no celular ainda não confirmada.
+  (termux/ultron_connect_v1.py). Contagens separadas: 7 testes do
+  cliente executados fora do celular pelo Muse; 25 testes na suíte
+  completa fora do celular; instalação no HONOR X7c confirmada pelo
+  usuário em 2026-12-29, com 7 testes OK no aparelho (informação do
+  usuário, print conferido pelo Muse).

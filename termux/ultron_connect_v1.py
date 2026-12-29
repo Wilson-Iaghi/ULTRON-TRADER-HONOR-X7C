@@ -15,6 +15,7 @@ import os
 import sys
 import urllib.error
 import urllib.request
+from urllib.parse import urlparse
 
 OWNER = "Wilson-Iaghi"
 REPO = "ULTRON-TRADER-HONOR-X7C"
@@ -84,7 +85,7 @@ def read_task(name, opener=None):
     if task is None:
         raise ConnectError(f"Tarefa não encontrada na inbox: {name}")
     url = task.get("download_url") or ""
-    host = urllib.request.urlparse(url).hostname
+    host = urlparse(url).hostname
     if host not in ALLOWED_HOSTS:
         raise ConnectError("URL de download fora do GitHub; recusado.")
     req = urllib.request.Request(url, headers={"User-Agent": "UltronConnect/1.0"})

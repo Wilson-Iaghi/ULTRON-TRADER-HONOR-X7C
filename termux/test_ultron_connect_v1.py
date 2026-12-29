@@ -67,6 +67,12 @@ class TestConnect(unittest.TestCase):
             conn.make_draft("2026-12-29-tarefa.md", opener=fake_opener(TASKS))
         conn.make_draft("2026-12-29-tarefa.md", force=True, opener=fake_opener(TASKS))
 
+    def test_host_nao_autorizado_recusado(self):
+        evil = [dict(TASKS[0],
+                     download_url="https://exemplo-malicioso.com/tarefa.md")]
+        with self.assertRaisesRegex(conn.ConnectError, "fora do GitHub"):
+            conn.read_task("2026-12-29-tarefa.md", fake_opener(evil))
+
     def test_nome_invalido_e_conteudo_invalido(self):
         with self.assertRaises(conn.ConnectError):
             conn.read_task("../segredo.md", fake_opener(TASKS))
