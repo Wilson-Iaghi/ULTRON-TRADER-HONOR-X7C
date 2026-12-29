@@ -4,7 +4,8 @@ package.name = ultrontrader
 package.domain = org.ultron.honorx7c
 source.dir = .
 source.include_exts = py,png,jpg,kv,json
-version = 1.1.1
+version = 1.1.3
+p4a.branch = v2024.01.21
 requirements = python3,kivy
 orientation = portrait
 icon.filename = assets/ultron_icon.png
@@ -22,4 +23,5 @@ warn_on_root = 1
 
 # Device target: HONOR X7c / Android 14
 # ARM64 build; Android 14 target SDK API 34.
+
 
