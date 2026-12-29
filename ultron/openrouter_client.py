@@ -72,8 +72,9 @@ def analyze(snapshot, model_id=None, timeout=35, api_key=None):
         payload = {
             "model": model,
             "messages": [{"role": "user", "content": prompt}],
-            "max_tokens": 800,
-            "temperature": 0.1
+            "max_tokens": 1200,
+            "temperature": 0.1,
+            "reasoning": {"effort": "minimal"}
         }
         request = urllib.request.Request(
             API_URL, data=json.dumps(payload).encode("utf-8"),
@@ -84,12 +85,21 @@ def analyze(snapshot, model_id=None, timeout=35, api_key=None):
         with urllib.request.urlopen(request, timeout=timeout) as response:
             body = json.loads(response.read().decode("utf-8"))
         choices = body.get("choices") or []
-        if not choices or choices[0].get("finish_reason") != "stop":
-            raise ValueError("resposta incompleta")
-        raw = _extract_json((choices[0].get("message") or {}).get("content"))
+        if not choices:
+            raise ValueError("sem_choices")
+        choice = choices[0]
+        if choice.get("finish_reason") != "stop":
+            raise ValueError("finish_reason:" + str(choice.get("finish_reason")))
+        message = choice.get("message") or {}
+        content = message.get("content")
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("content_vazio")
+        raw = _extract_json(content)
+        if raw is None:
+            raise ValueError("json_invalido")
         result = _validate_opinion(raw)
         if result is None:
-            raise ValueError("schema de resposta inválido")
+            raise ValueError("schema_invalido")
         output = dict(result)
         output.update({"model_id": body.get("model", model),
                        "latency_ms": round((time.monotonic()-start)*1000),
@@ -97,6 +107,7 @@ def analyze(snapshot, model_id=None, timeout=35, api_key=None):
         return output
     except Exception as exc:
         fallback["error_type"] = type(exc).__name__
+        fallback["error_stage"] = str(exc)[:80]
         fallback["latency_ms"] = round((time.monotonic()-start)*1000)
         fallback["provider"] = "openrouter"
         return fallback
