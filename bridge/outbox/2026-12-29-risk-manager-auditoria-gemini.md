@@ -43,3 +43,40 @@ baixo e revalidar o orçamento.
 
 Revisão final do ChatGPT. Integração ao motor somente com
 autorização específica e testes contra o motor antes do celular.
+
+## Handoff (ULTRON_PROTOCOL.md, seção 7)
+
+1. **Tarefa e objetivo:** Risk Manager isolado de dimensionamento
+   LONG paper trading + auditoria independente Gemini.
+2. **Status:** parcial — módulo e testes prontos e auditados; sem
+   push de código de produção e sem integração ao motor, conforme
+   protocolo. Revisão final do ChatGPT pendente.
+3. **Arquivos criados/modificados:** termux/risk_manager.py e
+   termux/test_risk_manager.py (laboratório local, não publicados);
+   este relatório na outbox.
+4. **Branch e commit exatos:** relatório em master, commit e410724;
+   código somente local, sem commit.
+5. **Comandos executados:** python3 -m unittest test_risk_manager -v;
+   python3 -m unittest discover -s termux; chamada real ao Gemini
+   via conector com cofre seguro.
+6. **Matriz de testes:** referência perda<=0,25 esperado/obtido
+   0,25 PASS; entry_cost<=equity PASS; affordability com stop
+   apertado PASS; inválidos/NaN/infinito/tipos PASS (ValueError);
+   risco acima do limite PASS; stop não positivo PASS; suíte
+   completa 48 testes PASS. Validação no celular: NÃO EXECUTADO.
+7. **Findings e limitações:** quantidade sem arredondamento de lote;
+   stop não garante perda máxima (gaps/liquidez); expectancy da
+   estratégia segue negativa observada (-0,107R), sem certeza
+   universal sobre o futuro.
+8. **Auditoria Gemini:** chamada real, gemini-3.5-flash-lite,
+   veredito APROVADO severidade baixa, findings no corpo do
+   relatório. Sem credenciais expostas.
+9. **O que não foi alterado:** motor ativo ~/ultron, Bridge V3/V3.1,
+   ULTRON CONNECT, SQLite, backups, Android/Kivy, APK.
+10. **Próximo passo recomendado:** revisão do ChatGPT; integração ao
+    motor somente com autorização específica do usuário e testes
+    contra o motor antes do celular.
+11. **Bloco atualizado da Seção 3:** Risk Manager isolado implementado
+    e testado fora do celular (4 testes do módulo, 48 da suíte),
+    auditado pelo Gemini com APROVADO; integração ao motor e
+    validação no HONOR X7c pendentes de autorização.
