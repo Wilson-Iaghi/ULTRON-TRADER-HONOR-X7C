@@ -57,6 +57,9 @@ jobs:
         run: |
           mkdir -p ~/.buildozer/android/platform
           ln -sfn $ANDROID_SDK_ROOT ~/.buildozer/android/platform/android-sdk
+          mkdir -p $ANDROID_SDK_ROOT/tools/bin
+          ln -sfn $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager $ANDROID_SDK_ROOT/tools/bin/sdkmanager
+          ln -sfn $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/avdmanager $ANDROID_SDK_ROOT/tools/bin/avdmanager
           buildozer android debug
 
       - name: Upload APK
