@@ -14,7 +14,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Run unit tests
+              run: python3 -m unittest discover -s tests -v
+              
+              - name: Set up Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -23,7 +26,7 @@ jobs:
 
       - name: Install Android packages
         run: |
-          sdkmanager "platform-tools" \
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platform-tools" \
             "platforms;android-34" \
             "build-tools;35.0.0"
 
