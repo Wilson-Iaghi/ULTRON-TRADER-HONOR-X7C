@@ -54,7 +54,10 @@ jobs:
           ANDROIDSDK: /usr/local/lib/android/sdk
           ANDROID_HOME: /usr/local/lib/android/sdk
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-        run: buildozer android debug
+        run: |
+          mkdir -p ~/.buildozer/android/platform/android-sdk/build-tools
+          ln -sfn $ANDROID_SDK_ROOT/build-tools/35.0.0 ~/.buildozer/android/platform/android-sdk/build-tools/35.0.0
+          buildozer android debug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
