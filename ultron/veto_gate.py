@@ -13,7 +13,7 @@ _lock = threading.Lock()
 
 def _valid(control):
     return (isinstance(control, dict) and control.get("liberado") is True
-            and control.get("paper_only") is not False)
+            and control.get("paper_only") is True)
 
 
 def _resolve(control):
