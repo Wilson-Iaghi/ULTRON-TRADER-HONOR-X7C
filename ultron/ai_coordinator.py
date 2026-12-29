@@ -1,12 +1,26 @@
 """Coordenação consultiva Gemini + OpenRouter; nunca libera operação."""
-from ultron.gemini_specialist import opinion as specialist_opinion
+from ultron.gemini_specialist import FIELDS, opinion as specialist_opinion
+
+
+def _provider_payload(provider, snapshot):
+    """Adapta metadados do cliente ao schema estrito do especialista."""
+    raw = provider(snapshot)
+    if not isinstance(raw, dict):
+        return raw
+    if not FIELDS.issubset(raw):
+        return raw
+    return {field: raw[field] for field in FIELDS}
 
 
 def coordinate(snapshot, gemini_provider, openrouter_provider,
                gemini_model="gemini", openrouter_model="openrouter"):
     """Compara opiniões. Divergência/falha = AGUARDAR; não controla o motor."""
-    gemini = specialist_opinion(gemini_provider, snapshot, gemini_model)
-    openrouter = specialist_opinion(openrouter_provider, snapshot, openrouter_model)
+    gemini = specialist_opinion(
+        lambda data: _provider_payload(gemini_provider, data),
+        snapshot, gemini_model)
+    openrouter = specialist_opinion(
+        lambda data: _provider_payload(openrouter_provider, data),
+        snapshot, openrouter_model)
     gd, od = gemini["decision"], openrouter["decision"]
     if gd == "CONFIRMAR" and od == "CONFIRMAR":
         consensus = "CONSENSO_CONFIRMAR"
