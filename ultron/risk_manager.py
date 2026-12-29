@@ -19,11 +19,16 @@ def _num(name, value):
 
 
 def size_position(equity, price, atr, risk_fraction=0.005, fee=0.001,
-                  slippage=0.0005, stop_atr_mult=1.5, target_rr=2.0):
+                  slippage=0.0005, stop_atr_mult=1.5, target_rr=2.0,
+                  max_loss=None, quantity_step=1e-8):
     equity, price, atr = _num("equity", equity), _num("price", price), _num("atr", atr)
     risk_fraction = _num("risk_fraction", risk_fraction)
     fee, slippage = _num("fee", fee), _num("slippage", slippage)
     stop_atr_mult = _num("stop_atr_mult", stop_atr_mult)
+    target_rr = _num("target_rr", target_rr)
+    quantity_step = _num("quantity_step", quantity_step)
+    if max_loss is not None:
+        max_loss = _num("max_loss", max_loss)
     if equity <= 0 or price <= 0 or atr <= 0:
         raise ValueError("equity, price e atr devem ser positivos")
     if not 0 < risk_fraction <= MAX_RISK_FRACTION:
@@ -32,6 +37,12 @@ def size_position(equity, price, atr, risk_fraction=0.005, fee=0.001,
         raise ValueError("fee/slippage fora do intervalo válido")
     if stop_atr_mult <= 0:
         raise ValueError("stop_atr_mult deve ser positivo")
+    if target_rr <= 0:
+        raise ValueError("target_rr deve ser positivo")
+    if quantity_step <= 0:
+        raise ValueError("quantity_step deve ser positivo")
+    if max_loss is not None and max_loss <= 0:
+        raise ValueError("max_loss deve ser positivo")
 
     entry_fill = price * (1 + slippage)
     stop_price = entry_fill - stop_atr_mult * atr
@@ -43,9 +54,12 @@ def size_position(equity, price, atr, risk_fraction=0.005, fee=0.001,
     if loss_per_unit <= 0:
         raise ValueError("perda por unidade inviável")
     risk_budget = equity * risk_fraction
+    if max_loss is not None:
+        risk_budget = min(risk_budget, max_loss)
     qty_risk = risk_budget / loss_per_unit
     qty_capital = equity / (entry_fill * (1 + fee))
-    quantity = min(qty_risk, qty_capital)
+    # Nunca arredondar para cima: piso no passo de quantidade.
+    quantity = math.floor(min(qty_risk, qty_capital) / quantity_step) * quantity_step
     if quantity <= 0:
         raise ValueError("capital insuficiente")
     entry_cost = quantity * entry_fill * (1 + fee)

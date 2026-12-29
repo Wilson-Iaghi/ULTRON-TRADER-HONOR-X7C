@@ -12,8 +12,10 @@ class TestRisk(unittest.TestCase):
         # referência independente
         entry = 100 * 1.0005; stop = entry - 3.0; exit_ = stop * 0.9995
         loss_unit = (entry - exit_) + 0.001 * entry + 0.001 * exit_
-        self.assertAlmostEqual(r["quantity"], min(0.25 / loss_unit,
-                                                  50 / (entry * 1.001)), places=9)
+        referencia = min(0.25 / loss_unit, 50 / (entry * 1.001))
+        # Piso no passo de quantidade: nunca acima da referência.
+        self.assertLessEqual(r["quantity"], referencia)
+        self.assertGreater(r["quantity"], referencia - 1e-8)
     def test_zero_e_altos_custos(self):
         self.assertGreater(size_position(50, 100, 2, fee=0, slippage=0)["quantity"], 0)
         r = size_position(50, 100, 2, fee=0.01, slippage=0.01)
