@@ -1,7 +1,7 @@
 import unittest
 from ultron.veto_gate import decide
 
-OK = {"liberado": True}
+OK = {"liberado": True, "paper_only": True}
 VETO = {"liberado": False}
 ALL = {"master": True, "gemini": True, "trend": True}
 
