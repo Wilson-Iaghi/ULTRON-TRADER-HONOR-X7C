@@ -20,3 +20,8 @@ Atualizado em 2026-12-29.
   testes do cliente e 30 na suíte, fora do celular); validação no
   aparelho pendente. Muse autorizado pelo usuário a checar a inbox
   periodicamente e executar tarefas dentro das regras.
+- Coordenação em equipe (ChatGPT+Muse+Gemini) registrada: uma etapa
+  por vez. Etapa 1 (Sentinel/Risk veto) com relatório na outbox e
+  testes reexecutados fora do celular (6 do veto, 44 na suíte, OK);
+  aguardando aceite do ChatGPT. Etapas 4-6 não iniciadas. Só
+  simulação; estratégia segue negativa após taxas.
