@@ -4,6 +4,7 @@ import os
 import ssl
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import certifi
 
@@ -14,7 +15,7 @@ def load_api_key():
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if key:
         return key
-    path = os.path.expanduser("~/.config/ultron/gemini.env")
+    path = os.path.join(os.environ.get("ULTRON_CONFIG_DIR", os.path.expanduser("~/.config/ultron")), "gemini.env")
     try:
         with open(path, encoding="utf-8") as handle:
             for line in handle:
