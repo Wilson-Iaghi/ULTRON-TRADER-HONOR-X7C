@@ -22,6 +22,7 @@ from ultron.openrouter_client import analyze as openrouter_analyze
 from ultron.credentials import save_credentials, masked_status
 from ultron.ab_trading import format_ab
 from ultron.opportunities import format_opportunities
+from ultron.money_manager import format_money_manager
 from ultron.session_state import (
     format_history, load_session, migrate_legacy, save_session)
 from ultron.layout_text import normalize_display_text, responsive_metrics
@@ -321,6 +322,10 @@ KV = """
                     background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "historico" else (0.13, 0.10, 0.24, 1)
                     on_release: root.select_tab("historico")
                 TabButton:
+                    text: "Money Manager"
+                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "money" else (0.13, 0.10, 0.24, 1)
+                    on_release: root.select_tab("money")
+                TabButton:
                     text: "ULTRON IA"
                     background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "ia" else (0.13, 0.10, 0.24, 1)
                     on_release: root.select_tab("ia")
@@ -469,6 +474,32 @@ KV = """
                     font_size: "12sp"
 
             SectionTitle:
+                id: sec_money
+                text: "MONEY MANAGER  •  FOREX / HARRIS / MASANIELLO"
+
+            BoxLayout:
+                orientation: "vertical"
+                size_hint_y: None
+                height: self.minimum_height
+                padding: dp(10)
+                canvas.before:
+                    Color:
+                        rgba: (0.11, 0.07, 0.20, 1)
+                    RoundedRectangle:
+                        pos: self.pos
+                        size: self.size
+                        radius: [dp(10)]
+                    Color:
+                        rgba: (0.45, 0.25, 0.85, 0.55)
+                    Line:
+                        rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
+                        width: 1
+                WrapLabel:
+                    text: root.money_text
+                    color: (0.90, 0.88, 0.97, 1)
+                    font_size: "12sp"
+
+            SectionTitle:
                 id: sec_ia
                 text: "CENTRAL MULTI-IA  •  CONSULTIVA"
 
@@ -579,6 +610,13 @@ TAB_CONTENT = {
         "Oportunidades, operações, taxas e PnL ficam salvos no "
         "aparelho e voltam ao reabrir. Exporte o diário para conferir.",
     ),
+    "money": (
+        "Money Manager",
+        "Gestão Forex, Harris e Masaniello logo abaixo, com dados "
+        "reais do paper trading A/B. Somente acompanhamento: nenhum "
+        "módulo libera entrada, muda risco ou envia ordem real. "
+        "Masaniello é simulador, sem integração ao Risk Manager.",
+    ),
     "ia": (
         "ULTRON IA",
         "Gemini + OpenRouter consultivos, sem autoridade de execução. "
@@ -612,6 +650,7 @@ class RootUI(BoxLayout):
     risk_text = StringProperty("")
     history_text = StringProperty("Carregando histórico salvo...")
     opportunities_text = StringProperty("Carregando oportunidades salvas...")
+    money_text = StringProperty("Carregando Money Manager...")
     entries_label = StringProperty("PAUSAR ENTRADAS (MODO HÍBRIDO)")
     key_status = StringProperty("")
     running = BooleanProperty(False)
@@ -710,6 +749,13 @@ class RootUI(BoxLayout):
         self.history_text = normalize_display_text(format_ab(
             self.engine.ab_summary(), prices=prices or {},
             universe=universe, ranking=ranking))
+        try:
+            self.money_text = normalize_display_text(format_money_manager(
+                self.engine.ab.state, prices=prices or {}))
+        except Exception as exc:
+            self.money_text = (
+                "Money Manager indisponível nesta leitura ("
+                + type(exc).__name__ + "); ledger A/B preservado.")
 
     def persist_all(self):
         """Pausa/fechamento: chaves pendentes, sessão e diário."""
@@ -807,6 +853,7 @@ class RootUI(BoxLayout):
             "oportunidades": "sec_oportunidades",
             "operacoes": "sec_historico",
             "historico": "sec_historico",
+            "money": "sec_money",
             "ia": "sec_ia",
         }.get(name, "tab_panel")
         widget = self.ids.get(target)
