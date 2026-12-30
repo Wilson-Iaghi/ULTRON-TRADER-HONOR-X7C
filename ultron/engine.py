@@ -189,6 +189,18 @@ class UltronEngine:
             },
         }
 
+    def history_snapshot(self):
+        return {
+            "trades": self.portfolio.history(),
+            "position": self.position,
+            "audit": self.portfolio.audit_log(),
+            "last_decision": self.last_decision,
+            "last_candle_id": self.last_pepe_candle,
+        }
+
+    def flush(self):
+        self.portfolio.flush()
+
     def export_diary(self, directory):
         """Grava o diário da simulação em JSON e CSV no diretório dado.
 

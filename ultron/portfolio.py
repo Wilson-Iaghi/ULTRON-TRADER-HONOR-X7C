@@ -155,6 +155,21 @@ class PaperPortfolio:
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp, self.path)
+        # fsync do diretório: sobrevive a fechamento forçado do app.
+        try:
+            fd = os.open(os.path.dirname(os.path.abspath(self.path)),
+                         os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        except OSError:
+            pass
+
+    def flush(self):
+        """Regrava o estado atual (pausa/fechamento do app)."""
+        with self._lock:
+            self._save_locked()
 
     def _mutate(self, fn):
         """Aplica mudança e persiste; falha de gravação desfaz tudo."""

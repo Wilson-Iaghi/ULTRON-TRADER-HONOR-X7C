@@ -19,7 +19,9 @@ from ultron.engine import UltronEngine
 from ultron.ai_coordinator import coordinate
 from ultron.gemini_client import analyze as gemini_analyze
 from ultron.openrouter_client import analyze as openrouter_analyze
-from ultron.credentials import save_credentials, configured_status
+from ultron.credentials import save_credentials, masked_status
+from ultron.session_state import (
+    format_history, load_session, migrate_legacy, save_session)
 from ultron.layout_text import normalize_display_text, responsive_metrics
 
 
@@ -405,6 +407,32 @@ KV = """
                     font_size: "12sp"
 
             SectionTitle:
+                id: sec_historico
+                text: "HISTÓRICO DE ENTRADAS  •  SIMULAÇÃO"
+
+            BoxLayout:
+                orientation: "vertical"
+                size_hint_y: None
+                height: self.minimum_height
+                padding: dp(10)
+                canvas.before:
+                    Color:
+                        rgba: (0.11, 0.07, 0.20, 1)
+                    RoundedRectangle:
+                        pos: self.pos
+                        size: self.size
+                        radius: [dp(10)]
+                    Color:
+                        rgba: (0.45, 0.25, 0.85, 0.55)
+                    Line:
+                        rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
+                        width: 1
+                WrapLabel:
+                    text: root.history_text
+                    color: (0.90, 0.88, 0.97, 1)
+                    font_size: "12sp"
+
+            SectionTitle:
                 id: sec_ia
                 text: "CENTRAL MULTI-IA  •  CONSULTIVA"
 
@@ -434,9 +462,14 @@ KV = """
                 text: "CONFIGURAÇÕES DE INTELIGÊNCIA ARTIFICIAL"
 
             WrapLabel:
-                text: "As chaves são armazenadas no espaço privado do aplicativo."
+                text: "As chaves são armazenadas no espaço privado do aplicativo e salvas automaticamente ao sair do campo ou fechar o app. Campo vazio mantém a chave já salva; por segurança ela não volta a aparecer."
                 color: (0.78, 0.72, 0.92, 1)
                 font_size: "11sp"
+
+            WrapLabel:
+                text: root.key_status
+                color: (0.45, 0.95, 0.65, 1)
+                font_size: "12sp"
 
             TextInput:
                 id: gemini_key
@@ -449,7 +482,7 @@ KV = """
                 size_hint_y: None
                 height: dp(48)
                 padding: dp(12), dp(13)
-                on_focus: root.ensure_visible(self) if self.focus else None
+                on_focus: root.ensure_visible(self) if self.focus else root.autosave_pending_keys()
 
             TextInput:
                 id: openrouter_key
@@ -462,7 +495,7 @@ KV = """
                 size_hint_y: None
                 height: dp(48)
                 padding: dp(12), dp(13)
-                on_focus: root.ensure_visible(self) if self.focus else None
+                on_focus: root.ensure_visible(self) if self.focus else root.autosave_pending_keys()
 
             Button:
                 text: "SALVAR CHAVES NO CELULAR"
@@ -538,6 +571,8 @@ class RootUI(BoxLayout):
     tab_title = StringProperty(TAB_CONTENT["mercados"][0])
     tab_text = StringProperty(TAB_CONTENT["mercados"][1])
     risk_text = StringProperty("")
+    history_text = StringProperty("Carregando histórico salvo...")
+    key_status = StringProperty("")
     running = BooleanProperty(False)
     page_padding = NumericProperty(10)
     page_spacing = NumericProperty(8)
@@ -549,6 +584,14 @@ class RootUI(BoxLayout):
         super().__init__(**kwargs)
         base = App.get_running_app().user_data_dir
         self.base_dir = base
+        self._scanner_raw = ""
+        try:
+            migrate_legacy(base, [
+                os.path.dirname(os.path.abspath(base)),
+                os.path.expanduser("~/.config/ultron"),
+            ])
+        except Exception:
+            pass
         self.config_dir = os.path.join(base, "private_config")
         os.makedirs(self.config_dir, mode=0o700, exist_ok=True)
         os.environ["ULTRON_CONFIG_DIR"] = self.config_dir
@@ -564,6 +607,65 @@ class RootUI(BoxLayout):
         self.tab_text = normalize_display_text(self.tab_text)
         self._apply_dashboard(self.engine.dashboard_snapshot())
         self._refresh_key_status()
+        self._refresh_history()
+        self._restore_session()
+
+    # ---------- persistência da sessão e histórico ----------
+    def _restore_session(self):
+        data = load_session(self.base_dir)
+        if not data:
+            return
+        if data.get("active_tab") in TAB_CONTENT:
+            self.active_tab = data["active_tab"]
+            self.tab_title, tab_text = TAB_CONTENT[self.active_tab]
+            self.tab_text = normalize_display_text(tab_text)
+        if data.get("ai_status"):
+            self.ai_status = normalize_display_text(data["ai_status"])
+        if data.get("scanner_text"):
+            self._scanner_raw = data["scanner_text"]
+            self.scanner_text = self._format_scanner(data["scanner_text"])
+        if data.get("pepe_price"):
+            self.pepe_price = data["pepe_price"]
+        if data.get("pepe_signal"):
+            self.pepe_signal = data["pepe_signal"]
+        if data.get("updated_at"):
+            self.updated_at = data["updated_at"]
+            self.state_badge = (
+                "• Pausado — última atualização salva às "
+                + data["updated_at"] + "; toque em INICIAR")
+        if data.get("status"):
+            self.status = normalize_display_text(data["status"])
+
+    def _persist_session(self):
+        try:
+            save_session(self.base_dir, {
+                "active_tab": self.active_tab,
+                "ai_status": self.ai_status,
+                "scanner_text": self._scanner_raw,
+                "pepe_price": self.pepe_price,
+                "pepe_signal": self.pepe_signal,
+                "updated_at": self.updated_at,
+                "status": self.status,
+            })
+        except Exception as exc:
+            self.status = (
+                "Aviso: não foi possível salvar o estado da tela ("
+                + type(exc).__name__ + "). Saldo, posição e histórico "
+                "continuam no diário persistente.")
+
+    def _refresh_history(self):
+        snap = self.engine.history_snapshot()
+        self.history_text = normalize_display_text(format_history(
+            snap["trades"], snap["position"], snap["audit"]))
+
+    def persist_all(self):
+        """Pausa/fechamento: chaves pendentes, sessão e diário."""
+        self.autosave_pending_keys()
+        self._persist_session()
+        try:
+            self.engine.flush()
+        except Exception:
+            pass
 
     # ---------- formatação dos cards ----------
     @staticmethod
@@ -652,34 +754,60 @@ class RootUI(BoxLayout):
         widget = self.ids.get(target)
         if widget is not None:
             self.ensure_visible(widget)
+        self._persist_session()
 
     # ---------- chaves (preservado) ----------
     def _refresh_key_status(self):
-        state = configured_status(self.config_dir)
+        state = masked_status(self.config_dir)
+
+        def label(name, info):
+            if not info["configured"]:
+                return name + ": ausente"
+            when = (info.get("saved_at") or "")[:16].replace("T", " ")
+            return (name + ": salva neste aparelho ••••"
+                    + (" em " + when if when else ""))
+
+        self.key_status = (
+            label("Gemini", state["gemini"]) + "\n"
+            + label("OpenRouter", state["openrouter"]))
         self.status = (
             "Chaves locais: Gemini "
-            + ("configurada" if state["gemini_configured"] else "ausente")
+            + ("configurada" if state["gemini"]["configured"] else "ausente")
             + " | OpenRouter "
-            + ("configurada" if state["openrouter_configured"] else "ausente")
-            + ". Campos vazios preservam chaves salvas."
-        )
+            + ("configurada" if state["openrouter"]["configured"]
+               else "ausente")
+            + ". Campos vazios preservam chaves salvas.")
 
     def save_provider_keys(self, gemini_key, openrouter_key):
+        if not gemini_key.strip() and not openrouter_key.strip():
+            self._refresh_key_status()
+            self.status = (
+                "Nenhuma chave nova digitada; as já salvas foram mantidas.")
+            return
         try:
-            state = save_credentials(self.config_dir, gemini_key, openrouter_key)
-            self.ids.gemini_key.text = ""
-            self.ids.openrouter_key.text = ""
+            save_credentials(self.config_dir, gemini_key, openrouter_key)
+        except Exception as exc:
             self.status = (
-                "Chaves salvas no armazenamento privado do app. Gemini "
-                + ("OK" if state["gemini_configured"] else "ausente")
-                + " | OpenRouter "
-                + ("OK" if state["openrouter_configured"] else "ausente")
-                + ". Não são exibidas nem registradas em logs."
-            )
+                "Não foi possível salvar as chaves ("
+                + type(exc).__name__
+                + "). Os campos foram mantidos; tente novamente.")
+            return
+        self.ids.gemini_key.text = ""
+        self.ids.openrouter_key.text = ""
+        self._refresh_key_status()
+        self.status = (
+            "Chaves salvas e confirmadas no armazenamento privado do "
+            "app. Elas não são exibidas nem registradas em logs.")
+        self._persist_session()
+
+    def autosave_pending_keys(self):
+        try:
+            gemini = self.ids.gemini_key.text
+            openrouter = self.ids.openrouter_key.text
         except Exception:
-            self.status = (
-                "Não foi possível salvar as chaves. Verifique os campos e tente novamente."
-            )
+            return
+        if gemini.strip() or openrouter.strip():
+            self.save_provider_keys(gemini, openrouter)
 
     # ---------- exportar diário ----------
     def export_diary(self):
@@ -724,6 +852,7 @@ class RootUI(BoxLayout):
             return
         self.running = False
         self._generation += 1
+        self.persist_all()
         self.state_badge = "• Pausado"
         self.badge_color = [0.78, 0.72, 0.92, 1]
         self.status = "Robô pausado. Nenhuma ordem real é enviada."
@@ -810,6 +939,8 @@ class RootUI(BoxLayout):
 
     def _update_ui(self, snapshot):
         self._apply_dashboard(snapshot)
+        self._scanner_raw = snapshot.get("scanner", "")
+        self._refresh_history()
         self.pepe_price = snapshot["pepe_price"]
         self.pepe_signal = snapshot["pepe_signal"]
         self.scanner_text = self._format_scanner(snapshot["scanner"])
@@ -823,9 +954,21 @@ class RootUI(BoxLayout):
             "ai_status",
             "Gemini: AGUARDAR\nOpenRouter: AGUARDAR\nConsenso: AGUARDAR",
         ))
+        self._persist_session()
 
 
 class UltronAndroidApp(App):
+    def on_pause(self):
+        root = self.root
+        if root is not None and hasattr(root, "persist_all"):
+            root.persist_all()
+        return True
+
+    def on_stop(self):
+        root = self.root
+        if root is not None and hasattr(root, "persist_all"):
+            root.persist_all()
+
     def build(self):
         # Resize the activity for the Android keyboard and keep the focused field visible.
         Window.softinput_mode = "below_target"
