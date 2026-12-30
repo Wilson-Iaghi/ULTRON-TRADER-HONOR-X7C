@@ -8,12 +8,21 @@ def _provider_payload(provider, snapshot):
         return raw
     if not FIELDS.issubset(raw):
         return raw
-    return {field: raw[field] for field in FIELDS}
+    payload = {field: raw[field] for field in FIELDS}
+    # Preserve safe diagnostics so the UI can explain abstentions without secrets.
+    for field in ('error_stage', 'error_type'):
+        if isinstance(raw.get(field), str):
+            payload[field] = raw[field][:100]
+    return payload
 
 def _call(name, provider, snapshot, model):
     result = specialist_opinion(
         lambda data: _provider_payload(provider, data), snapshot, model)
     result["provider"] = name
+    if isinstance(result.get("error_stage"), str):
+        result["diagnostic"] = result["error_stage"][:100]
+    elif isinstance(result.get("error_type"), str):
+        result["diagnostic"] = result["error_type"][:100]
     result["status"] = ("RESPOSTA_VALIDADA" if result.get("data_quality") == "OK"
                         else "ABSTENCAO_OU_FALHA")
     return result
