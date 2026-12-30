@@ -10,13 +10,13 @@ class CredentialStoreTests(unittest.TestCase):
             result = save_credentials(folder, "gem-test-123", "or-test-456")
             self.assertEqual(result, {"gemini_configured": True, "openrouter_configured": True})
             self.assertEqual(configured_status(folder), result)
-            path = os.path.join(folder, "providers.env")
-            with open(path, encoding="utf-8") as handle:
-                content = handle.read()
-            self.assertIn("GEMINI_API_KEY=gem-test-123", content)
-            self.assertIn("OPENROUTER_API_KEY=or-test-456", content)
+            for filename, expected in (("gemini.env", "GEMINI_API_KEY=gem-test-123"),
+                                       ("openrouter.env", "OPENROUTER_API_KEY=or-test-456")):
+                path = os.path.join(folder, filename)
+                with open(path, encoding="utf-8") as handle:
+                    self.assertEqual(handle.read().strip(), expected)
+                self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
             self.assertNotIn("gem-test-123", str(result))
-            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
 
     def test_blank_fields_preserve_existing_key(self):
         with tempfile.TemporaryDirectory() as folder:
