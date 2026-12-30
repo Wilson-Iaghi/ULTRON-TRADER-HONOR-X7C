@@ -88,6 +88,18 @@ KV = """
             color: (0.88, 0.92, 0.96, 1)
             font_size: "13sp"
     Label:
+        text: "CENTRAL MULTI-IA"
+        size_hint_y: None
+        height: "24dp"
+        color: (0.25, 0.95, 0.55, 1)
+        bold: True
+    Label:
+        text: root.ai_status
+        size_hint_y: None
+        height: "76dp"
+        color: (0.85, 0.9, 1, 1)
+        font_size: "11sp"
+    Label:
         text: root.status
         size_hint_y: None
         height: "52dp"
@@ -131,6 +143,27 @@ class RootUI(BoxLayout):
         while self.running:
             try:
                 snapshot = self.engine.scan_once()
+                # Opiniões consultivas paralelas; nunca autorizam entradas.
+                ai_snapshot = {
+                    "symbol": "PEPEUSDT",
+                    "price": snapshot.get("pepe_price"),
+                    "signal": snapshot.get("pepe_signal"),
+                    "scanner": snapshot.get("scanner", "")[:5000],
+                    "paper_only": True,
+                }
+                ai = coordinate(
+                    ai_snapshot, gemini_analyze, openrouter_analyze,
+                    timeout=35,
+                )
+                snapshot["ai_status"] = (
+                    "Gemini: " + ai["gemini"].get("status", "ABSTENCAO")
+                    + " / " + ai["gemini"].get("decision", "AGUARDAR")
+                    + " (" + str(ai["gemini"].get("latency_ms", 0)) + " ms)\\n"
+                    + "OpenRouter: " + ai["openrouter"].get("status", "ABSTENCAO")
+                    + " / " + ai["openrouter"].get("decision", "AGUARDAR")
+                    + " (" + str(ai["openrouter"].get("latency_ms", 0)) + " ms)\\n"
+                    + "Consenso: " + ai["consensus"]
+                )
                 Clock.schedule_once(lambda dt, s=snapshot: self._update_ui(s))
             except Exception as exc:
                 Clock.schedule_once(lambda dt, e=str(exc): setattr(
@@ -148,6 +181,7 @@ class RootUI(BoxLayout):
         self.pepe_signal = s["pepe_signal"]
         self.scanner_text = s["scanner"]
         self.status = s["status"]
+        self.ai_status = s.get("ai_status", "Gemini: AGUARDAR  •  OpenRouter: AGUARDAR\\nConsenso: AGUARDAR")
         self.ai_status = s.get("ai_status", "Gemini: AGUARDAR  •  OpenRouter: AGUARDAR\\nConsenso: AGUARDAR")
 
 class UltronAndroidApp(App):
