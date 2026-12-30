@@ -55,9 +55,9 @@ def analyze(snapshot, model_id=None, timeout=30, api_key=None):
             },
         }
         req = urllib.request.Request(
-            API_BASE + model + ":generateContent?key=" + urllib.parse.quote(key),
+            API_BASE + model + ":generateContent",
             data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"}, method="POST")
+            headers={"Content-Type": "application/json", "x-goog-api-key": key}, method="POST")
         context = ssl.create_default_context(cafile=certifi.where())
         with urllib.request.urlopen(req, timeout=timeout, context=context) as response:
             body = json.loads(response.read().decode("utf-8"))
