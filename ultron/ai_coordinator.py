@@ -14,8 +14,8 @@ def _call(name, provider, snapshot, model):
     result = specialist_opinion(
         lambda data: _provider_payload(provider, data), snapshot, model)
     result["provider"] = name
-    result["status"] = ("ONLINE" if result.get("data_quality") == "OK"
-                        and result.get("decision") != "AGUARDAR" else "ABSTENCAO")
+    result["status"] = ("RESPOSTA_VALIDADA" if result.get("data_quality") == "OK"
+                        else "ABSTENCAO_OU_FALHA")
     return result
 
 def coordinate(snapshot, gemini_provider, openrouter_provider,
