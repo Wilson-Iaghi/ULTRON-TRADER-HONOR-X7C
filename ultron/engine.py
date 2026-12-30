@@ -23,22 +23,6 @@ def get_json(path, params=None):
     )
     with urllib.request.urlopen(req, timeout=15, context=TLS_CONTEXT) as response:
         return json.loads(response.read().decode("utf-8"))
-cide
-
-# Trava no núcleo, não só na interface: este motor nunca envia ordem real.
-PAPER_ONLY = True
-
-BASE = "https://api.binance.com"
-
-def get_json(path, params=None):
-    query = urllib.parse.urlencode(params or {})
-    req = urllib.request.Request(
-        BASE + path + ("?" + query if query else ""),
-        headers={"User-Agent": "ULTRON-TRADER-Android/1.0"}
-    )
-    with urllib.request.urlopen(req, timeout=15) as response:
-        return json.loads(response.read().decode("utf-8"))
-
 def ema(values, period):
     alpha = 2.0 / (period + 1)
     out = []
