@@ -1,6 +1,6 @@
 # STATUS — ULTRON TRADER
 
-Atualizado em 2026-12-29.
+Atualizado em 2026-12-30.
 
 - Faixa A no GitHub (commit 8acac9f, 18 testes OK); atualização no
   celular ainda não confirmada por print.
@@ -33,3 +33,13 @@ Atualizado em 2026-12-29.
   android.skip_update. Gemini auditou os dois relatórios (chamada real,
   modelVersion gemini-3.8-flash). Relatórios na outbox; nenhuma alteração
   no motor/Bridge/SQLite/backups, sem APK nesta etapa.
+- Diagnóstico OpenRouter (tarefa
+  2026-12-29-muse-ajuda-openrouter-respostas-incompletas.md):
+  causa do finish_reason=length/content null confirmada com chamadas
+  reais :free fora do celular — reasoning consome o max_tokens
+  (100/100 na reprodução; effort=minimal ainda gastou 228 tokens).
+  Correção provada em sonda: nemotron-3.5-super-vl:free com
+  reasoning.effort=none + json_schema strict (0 tokens de reasoning,
+  JSON válido). ID correto do Liquid é liquid/lfm-3-1.7b:free.
+  Patch apenas proposto no relatório da outbox, aguardando
+  autorização; nenhum código alterado, OpenRouter fora do motor.
