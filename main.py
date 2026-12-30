@@ -21,6 +21,7 @@ from ultron.gemini_client import analyze as gemini_analyze
 from ultron.openrouter_client import analyze as openrouter_analyze
 from ultron.credentials import save_credentials, masked_status
 from ultron.ab_trading import format_ab
+from ultron.opportunities import format_opportunities
 from ultron.session_state import (
     format_history, load_session, migrate_legacy, save_session)
 from ultron.layout_text import normalize_display_text, responsive_metrics
@@ -290,27 +291,35 @@ KV = """
                 background_color: (0.20, 0.45, 0.75, 1)
                 on_release: root.export_diary()
 
+            Button:
+                text: root.entries_label
+                size_hint_y: None
+                height: dp(42)
+                background_normal: ""
+                background_color: (0.35, 0.22, 0.55, 1)
+                on_release: root.toggle_entries()
+
             GridLayout:
                 cols: 3
                 spacing: dp(6)
                 size_hint_y: None
                 height: root.tab_grid_height
                 TabButton:
-                    text: "Mercados"
+                    text: "Scanner"
                     background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "mercados" else (0.13, 0.10, 0.24, 1)
                     on_release: root.select_tab("mercados")
                 TabButton:
-                    text: "Radar"
-                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "radar" else (0.13, 0.10, 0.24, 1)
-                    on_release: root.select_tab("radar")
+                    text: "Oportunidades"
+                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "oportunidades" else (0.13, 0.10, 0.24, 1)
+                    on_release: root.select_tab("oportunidades")
                 TabButton:
-                    text: "Smart Money"
-                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "smart" else (0.13, 0.10, 0.24, 1)
-                    on_release: root.select_tab("smart")
+                    text: "Operações"
+                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "operacoes" else (0.13, 0.10, 0.24, 1)
+                    on_release: root.select_tab("operacoes")
                 TabButton:
-                    text: "DEX Trending"
-                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "dex" else (0.13, 0.10, 0.24, 1)
-                    on_release: root.select_tab("dex")
+                    text: "Histórico"
+                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "historico" else (0.13, 0.10, 0.24, 1)
+                    on_release: root.select_tab("historico")
                 TabButton:
                     text: "ULTRON IA"
                     background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "ia" else (0.13, 0.10, 0.24, 1)
@@ -380,6 +389,32 @@ KV = """
                         valign: "top"
                         color: (0.90, 0.88, 0.97, 1)
                         font_size: "13sp"
+
+            SectionTitle:
+                id: sec_oportunidades
+                text: "CAIXA DE OPORTUNIDADES  •  SIMULAÇÃO"
+
+            BoxLayout:
+                orientation: "vertical"
+                size_hint_y: None
+                height: self.minimum_height
+                padding: dp(10)
+                canvas.before:
+                    Color:
+                        rgba: (0.11, 0.07, 0.20, 1)
+                    RoundedRectangle:
+                        pos: self.pos
+                        size: self.size
+                        radius: [dp(10)]
+                    Color:
+                        rgba: (0.45, 0.25, 0.85, 0.55)
+                    Line:
+                        rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
+                        width: 1
+                WrapLabel:
+                    text: root.opportunities_text
+                    color: (0.88, 0.85, 0.96, 1)
+                    font_size: "12sp"
 
             SectionTitle:
                 id: sec_risco
@@ -520,7 +555,7 @@ KV = """
 
 TAB_CONTENT = {
     "mercados": (
-        "Mercados",
+        "Scanner global Binance",
         "Scanner multimoedas real logo abaixo, com dados públicos da "
         "Binance. Toque em INICIAR para analisar os mercados. "
         "Entradas simuladas multi-asset nas carteiras A/B, nos pares "
@@ -528,22 +563,21 @@ TAB_CONTENT = {
         "abaixo. COMPRA no scanner só vira operação se passar pelo "
         "Sentinel e pelo Risk.",
     ),
-    "radar": (
-        "Radar de memecoins",
-        "Módulo não implantado nesta versão. Ainda não há fonte de "
-        "memecoins integrada neste app, por isso nenhum dado é "
-        "exibido aqui. Nada é simulado nesta aba por enquanto.",
+    "oportunidades": (
+        "Caixa de Oportunidades",
+        "Moedas analisadas com plano simulado, estado e justificativa "
+        "logo abaixo do scanner. Estados: OBSERVANDO, OPORTUNIDADE, "
+        "ENTRADA SIMULADA ABERTA, BLOQUEADA, EXPIRADA, ENCERRADA.",
     ),
-    "smart": (
-        "Smart Money",
-        "Módulo não implantado nesta versão. Ainda não há "
-        "acompanhamento de carteiras integrado neste app, por isso "
-        "nenhum dado é exibido aqui.",
+    "operacoes": (
+        "Operações A/B",
+        "Posições abertas e fechadas das carteiras paper A e B na "
+        "caixa de entradas abaixo, com risco, PnL e bloqueios.",
     ),
-    "dex": (
-        "DEX Trending",
-        "Módulo não implantado nesta versão. Ainda não há fonte DEX "
-        "integrada neste app, por isso nenhum dado é exibido aqui.",
+    "historico": (
+        "Histórico e logs",
+        "Oportunidades, operações, taxas e PnL ficam salvos no "
+        "aparelho e voltam ao reabrir. Exporte o diário para conferir.",
     ),
     "ia": (
         "ULTRON IA",
@@ -577,6 +611,8 @@ class RootUI(BoxLayout):
     tab_text = StringProperty(TAB_CONTENT["mercados"][1])
     risk_text = StringProperty("")
     history_text = StringProperty("Carregando histórico salvo...")
+    opportunities_text = StringProperty("Carregando oportunidades salvas...")
+    entries_label = StringProperty("PAUSAR ENTRADAS (MODO HÍBRIDO)")
     key_status = StringProperty("")
     running = BooleanProperty(False)
     page_padding = NumericProperty(10)
@@ -603,6 +639,7 @@ class RootUI(BoxLayout):
         self.engine = UltronEngine(
             portfolio_path=os.path.join(base, "paper_portfolio.json"),
             ab_path=os.path.join(base, "ab_portfolios.json"),
+            opportunities_path=os.path.join(base, "opportunities.json"),
         )
         self.worker = None
         self._generation = 0
@@ -613,6 +650,8 @@ class RootUI(BoxLayout):
         self.tab_text = normalize_display_text(self.tab_text)
         self._apply_dashboard(self.engine.dashboard_snapshot())
         self._refresh_key_status()
+        self.opportunities_text = normalize_display_text(
+            format_opportunities(self.engine.opportunities.snapshot()))
         self._refresh_history()
         self._restore_session()
 
@@ -655,6 +694,17 @@ class RootUI(BoxLayout):
                 "Aviso: não foi possível salvar o estado da tela ("
                 + type(exc).__name__ + "). Saldo, posição e histórico "
                 "continuam no diário persistente.")
+
+    def toggle_entries(self):
+        self.engine.entries_enabled = not self.engine.entries_enabled
+        self.entries_label = (
+            "PAUSAR ENTRADAS (MODO HÍBRIDO)" if self.engine.entries_enabled
+            else "RETOMAR ENTRADAS (MODO HÍBRIDO)")
+        self.status = (
+            "Modo híbrido: análise e preparação automáticas; entradas "
+            "simuladas " + ("ativadas com filtros aprovados."
+                            if self.engine.entries_enabled
+                            else "pausadas por você; análise continua."))
 
     def _refresh_history(self, prices=None, universe="", ranking=""):
         self.history_text = normalize_display_text(format_ab(
@@ -754,6 +804,9 @@ class RootUI(BoxLayout):
         self.tab_text = normalize_display_text(tab_text)
         target = {
             "mercados": "sec_mercados",
+            "oportunidades": "sec_oportunidades",
+            "operacoes": "sec_historico",
+            "historico": "sec_historico",
             "ia": "sec_ia",
         }.get(name, "tab_panel")
         widget = self.ids.get(target)
@@ -951,6 +1004,9 @@ class RootUI(BoxLayout):
         ranking = ", ".join(
             line.split()[0] for line in
             snapshot.get("scanner", "").splitlines()[1:6] if line.split())
+        if snapshot.get("opportunities"):
+            self.opportunities_text = normalize_display_text(
+                snapshot["opportunities"])
         self._refresh_history(prices=snapshot.get("prices"),
                               universe=snapshot.get("universe", ""),
                               ranking=ranking)

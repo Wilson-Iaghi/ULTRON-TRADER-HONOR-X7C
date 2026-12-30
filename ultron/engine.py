@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 import certifi
 
+from ultron.opportunities import OpportunityBook, format_opportunities
 from ultron.portfolio import PaperPortfolio
 from ultron.ab_trading import (ABPortfolios, MAX_POSITION_NOTIONAL_FRACTION,
                                WALLETS, cap_position_sizing,
@@ -96,7 +97,8 @@ class UltronEngine:
     paper_only = PAPER_ONLY
 
     def __init__(self, sentinel_fn=None, risk_fn=None, portfolio=None,
-                 portfolio_path=None, ab_path=None, ab=None):
+                 portfolio_path=None, ab_path=None, ab=None,
+                 opportunities_path=None, batch_size=30):
         # Injetáveis para teste; padrão é a camada de segurança real.
         self._sentinel_fn = sentinel_fn or sentinel_check
         self._risk_fn = risk_fn or size_position
@@ -106,8 +108,14 @@ class UltronEngine:
         self.portfolio = portfolio or PaperPortfolio(path=portfolio_path)
         self.initial = self.portfolio.state["initial_cash"]
         self.last_pepe_candle = self.portfolio.last_candle_id
-        self.symbols_limit = 20
+        self.symbols_limit = None  # scanner global, sem limite fixo 20
+        self.batch_size = batch_size
+        self._batch_offset = 0
+        self._discovery = None
+        self._signal_cache = {}
+        self.entries_enabled = True  # modo híbrido: usuário pode pausar
         self.min_volume = 5_000_000
+        self.max_spread_pct = 0.5
         self.fee = 0.001
         self.slippage = 0.0005
         self.risk = 0.005
@@ -120,6 +128,7 @@ class UltronEngine:
             legacy = self.portfolio.state
         self.ab = ab or ABPortfolios(path=ab_path, legacy=legacy)
         self.ab.roll_day(hoje)
+        self.opportunities = OpportunityBook(path=opportunities_path)
         self._prices = {}
 
     # Estado vive no Paper Portfolio; propriedades mantêm a API antiga.
@@ -212,6 +221,7 @@ class UltronEngine:
     def flush(self):
         self.portfolio.flush()
         self.ab.flush()
+        self.opportunities.flush()
 
     def ab_summary(self):
         return self.ab.summary(self._prices)
@@ -234,31 +244,88 @@ class UltronEngine:
             fh.write(self.portfolio.export_csv())
         return {"json": json_path, "csv": csv_path}
 
-    def get_symbols(self):
-        info = get_json("/api/v3/exchangeInfo")
-        tickers = get_json("/api/v3/ticker/24hr")
-        allowed = {}
-        excluded = {"USDC","FDUSD","TUSD","USDP","DAI","USDE"}
+    def discover_symbols(self, info=None, tickers=None):
+        """Descobre pares Spot USDT elegíveis, com motivos de descarte.
+
+        Sem limite fixo de quantidade: elegíveis são ordenados por
+        volume e analisados em lotes rotativos por ciclo.
+        """
+        info = info if info is not None else get_json("/api/v3/exchangeInfo")
+        tickers = tickers if tickers is not None else get_json(
+            "/api/v3/ticker/24hr")
+        ticker_map = {t["symbol"]: t for t in tickers}
+        excluded = {"USDC", "FDUSD", "TUSD", "USDP", "DAI", "USDE",
+                    "BUSD", "USTC"}
+        discovered, eligible, discarded = 0, [], {}
+        def drop(reason):
+            discarded[reason] = discarded.get(reason, 0) + 1
         for item in info["symbols"]:
             base = item["baseAsset"]
-            if (item["status"] == "TRADING" and item["quoteAsset"] == "USDT"
-                and item.get("isSpotTradingAllowed", True)
-                and base not in excluded
-                and not base.endswith(("UP","DOWN","BULL","BEAR"))):
-                allowed[item["symbol"]] = base
-        ranked = []
-        for t in tickers:
-            sym = t["symbol"]
-            if sym in allowed:
-                qv = float(t["quoteVolume"])
-                if qv >= self.min_volume:
-                    ranked.append((qv, sym, float(t["priceChangePercent"])))
-        ranked.sort(reverse=True)
-        chosen = [x[1:] for x in ranked[:self.symbols_limit]]
-        # Always include PEPE in analysis, even if it is outside the volume ranking.
-        if not any(x[0] == "PEPEUSDT" for x in chosen):
-            chosen.append(("PEPEUSDT", 0.0))
-        return chosen
+            if item["quoteAsset"] != "USDT":
+                continue
+            discovered += 1
+            if item["status"] != "TRADING" or not item.get(
+                    "isSpotTradingAllowed", True):
+                drop("nao_negociavel"); continue
+            if base in excluded:
+                drop("stablecoin"); continue
+            if base.endswith(("UP", "DOWN", "BULL", "BEAR")):
+                drop("alavancado"); continue
+            t = ticker_map.get(item["symbol"])
+            if not t:
+                drop("sem_ticker"); continue
+            volume = float(t["quoteVolume"])
+            if volume < self.min_volume:
+                drop("volume_baixo"); continue
+            bid, ask = float(t.get("bidPrice") or 0), float(
+                t.get("askPrice") or 0)
+            spread = ((ask - bid) / bid * 100) if bid > 0 and ask >= bid else None
+            if spread is not None and spread > self.max_spread_pct:
+                drop("spread_alto"); continue
+            eligible.append({
+                "symbol": item["symbol"], "volume": volume,
+                "change": float(t["priceChangePercent"]),
+                "price": float(t["lastPrice"]), "spread_pct": spread,
+            })
+        eligible.sort(key=lambda x: x["volume"], reverse=True)
+        self._discovery = {"discovered": discovered, "eligible": eligible,
+                           "discarded": discarded}
+        return self._discovery
+
+    def get_symbols(self):
+        discovery = self.discover_symbols()
+        return [(e["symbol"], e["change"]) for e in discovery["eligible"]]
+
+    def _next_batch(self, eligible):
+        if not eligible:
+            return []
+        size = min(self.batch_size, len(eligible))
+        batch = [eligible[(self._batch_offset + i) % len(eligible)]
+                 for i in range(size)]
+        self._batch_offset = (self._batch_offset + size) % len(eligible)
+        # Posições abertas sempre entram no lote p/ gestão de saída.
+        open_syms = {sym for n in ("A", "B")
+                     for sym in self.ab.wallet(n)["positions"]}
+        known = {e["symbol"] for e in batch}
+        for e in eligible:
+            if e["symbol"] in open_syms and e["symbol"] not in known:
+                batch.append(e)
+        return batch
+
+    def _plan_for(self, sig):
+        try:
+            sizing = cap_position_sizing(self._risk_fn(
+                50.0, sig.get("price"), sig.get("atr"),
+                risk_fraction=0.005, fee=self.fee,
+                slippage=self.slippage), 50.0)
+        except Exception:
+            return None
+        return {"entry": sizing["entry_fill"], "stop": sizing["stop_price"],
+                "target": sizing["target_price"], "qty": sizing["quantity"],
+                "cost": sizing["entry_cost"],
+                "risk": sizing["estimated_loss_at_stop"],
+                "fees_slippage": sizing["entry_cost"] * (
+                    self.fee + self.slippage)}
 
     def _paper_pepe(self, row, sig):
         # Serializa decisão/abertura/fechamento: sem corrida entre threads.
@@ -366,11 +433,19 @@ class UltronEngine:
                                            "STOP", fee=self.fee,
                                            slippage=self.slippage)
                     events.append(f"{name} fechou {symbol} STOP")
+                    if not any(symbol in self.ab.wallet(n)["positions"]
+                               for n in ("A", "B")):
+                        self.opportunities.set_state(
+                            symbol, "ENCERRADA", "saída por STOP")
                 elif float(row[2]) >= pos["target"]:
                     self.ab.close_position(name, symbol, pos["target"],
                                            "TARGET", fee=self.fee,
                                            slippage=self.slippage)
                     events.append(f"{name} fechou {symbol} TARGET")
+                    if not any(symbol in self.ab.wallet(n)["positions"]
+                               for n in ("A", "B")):
+                        self.opportunities.set_state(
+                            symbol, "ENCERRADA", "saída por TARGET")
         # Entradas: ranking por score e variação, mesmo sinal A/B.
         candidates = [
             (sym, row, sig, change)
@@ -378,11 +453,28 @@ class UltronEngine:
             if sig.get("buy") is True
         ]
         candidates.sort(key=lambda x: (x[2]["score"], x[3]), reverse=True)
+        if not self.entries_enabled:
+            for symbol, _row, _sig, _change in candidates:
+                self.opportunities.set_state(
+                    symbol, "BLOQUEADA",
+                    "modo híbrido pausado pelo usuário; análise continua")
+            return " • ".join(events + ["Entradas pausadas pelo usuário"])
         for symbol, row, sig, change in candidates:
+            opened = any(symbol in self.ab.wallet(n)["positions"]
+                         for n in ("A", "B"))
             for name in ("A", "B"):
                 outcome = self._try_entry_ab(name, symbol, row, sig)
                 if outcome:
                     events.append(outcome)
+            if any(symbol in self.ab.wallet(n)["positions"]
+                   for n in ("A", "B")):
+                self.opportunities.set_state(
+                    symbol, "ENTRADA SIMULADA ABERTA",
+                    "filtros aprovados; posição paper aberta em A/B")
+            elif not opened:
+                self.opportunities.set_state(
+                    symbol, "BLOQUEADA",
+                    "veto/bloqueio registrado na caixa A/B")
         return " • ".join(events) if events else "Scanner atualizado"
 
     def _try_entry_ab(self, name, symbol, row, sig):
@@ -456,53 +548,71 @@ class UltronEngine:
         return f"{name} bloqueado {symbol}: {outcome}"
 
     def scan_once(self):
+        discovery = self.discover_symbols()
+        eligible = discovery["eligible"]
+        batch = self._next_batch(eligible)
         self._signals = {}
-        symbols = self.get_symbols()
         results = []
         pepe = None
-        for symbol, change in symbols:
+        for entry in batch:
+            symbol, change = entry["symbol"], entry["change"]
             klines = get_json("/api/v3/klines", {
                 "symbol": symbol, "interval": "5m", "limit": 100
             })
             sig = indicators(klines)
+            sig.update({"change_24h": change,
+                        "volume_24h": entry["volume"],
+                        "spread_pct": entry["spread_pct"]})
             tag = "COMPRA" if sig["buy"] else f'{sig["score"]}/6'
             results.append((symbol, sig["price"], change, tag))
             self._signals[symbol] = (klines[-2], sig, change)
+            self._signal_cache[symbol] = sig
             if symbol == "PEPEUSDT":
                 pepe = (klines[-2], sig)
+            self.opportunities.upsert(
+                symbol, sig, plan=self._plan_for(sig),
+                reason=(f"score {sig['score']}/6, RSI {sig['rsi']:.0f}, "
+                        f"volume 24h US$ {entry['volume']/1e6:.1f}M, "
+                        f"spread {entry['spread_pct'] if entry['spread_pct'] is not None else -1:.3f}%"))
             time.sleep(0.12)
-        trade_status = "Scanner atualizado"
-        # Multi-asset A/B: mesmo sinal para as duas carteiras.
-        self._prices = {sym: price for sym, price, _c, _t in results}
-        trade_status = self._paper_multi(results, pepe) or trade_status
-        pprice = pepe[1]["price"] if pepe else 0
+        # Preços de todos os elegíveis p/ marcar posições fora do lote.
+        self._prices = {e["symbol"]: e["price"] for e in eligible}
+        self._prices.update({sym: price for sym, price, _c, _t in results})
+        trade_status = self._paper_multi(results, pepe) or "Scanner atualizado"
+        pprice = pepe[1]["price"] if pepe else self._prices.get("PEPEUSDT", 0)
         updated_at = datetime.now().strftime("%H:%M:%S")
         dash = self.dashboard_snapshot(
-            mark_price=pprice if pepe else None, updated_at=updated_at)
-        equity = dash["equity"]
+            mark_price=pprice or None, updated_at=updated_at)
+        discarded = ", ".join(
+            f"{k}={v}" for k, v in sorted(discovery["discarded"].items()))
+        universe = (
+            f"{discovery['discovered']} pares USDT descobertos, "
+            f"{len(eligible)} elegíveis (volume 24h >= "
+            f"US$ {self.min_volume/1e6:.0f}M, spread <= "
+            f"{self.max_spread_pct}%), {len(results)} analisados neste "
+            f"ciclo em lote rotativo, {len(self._signal_cache)} com "
+            f"sinal em cache; descartados: {discarded or 'nenhum'}")
         lines = ["PAR             PREÇO              24H       SINAL"]
-        for sym, price, change, tag in results:
+        for sym, price, change, tag in sorted(
+                results, key=lambda x: x[3] != "COMPRA"):
             lines.append(f"{sym:12} {price:.8g}  {change:+.2f}%  {tag}")
-        if self.position:
-            lines.append("")
-            lines.append(f"PEPE entrada: {self.position['entry']:.8g}")
-            lines.append(f"Stop: {self.position['stop']:.8g}")
-            lines.append(f"Alvo: {self.position['target']:.8g}")
         return {
-            "cash": self.cash, "equity": equity,
+            "cash": dash["cash"], "equity": dash["equity"],
             "pnl_day": dash["pnl_day"],
             "realized_pnl": dash["realized_pnl"],
             "unrealized_pnl": dash["unrealized_pnl"],
             "position": dash["position"],
+            "position_text": dash["position_text"],
+            "ab": dash["ab"],
             "updated_at": updated_at,
             "risk": dash["risk"],
-            "pepe_price": f"{pprice:.8g} USDT" if pepe else "Sem dados",
-            "pepe_signal": pepe[1]["score"].__str__()+"/6" if pepe else "Sem dados",
+            "pepe_price": f"{pprice:.8g} USDT" if pprice else "Sem dados",
+            "pepe_signal": (str(pepe[1]["score"]) + "/6" if pepe
+                            else "fora do lote"),
             "scanner": "\n".join(lines),
-            "ab": self.ab_summary(),
+            "opportunities": format_opportunities(
+                self.opportunities.snapshot()),
             "prices": dict(self._prices),
-            "universe": (f"{len(results)} pares Spot USDT elegíveis "
-                         f"(volume 24h >= US$ {self.min_volume/1e6:.0f}M, "
-                         f"top {self.symbols_limit} + PEPE)"),
+            "universe": universe,
             "status": trade_status + " • " + updated_at
         }

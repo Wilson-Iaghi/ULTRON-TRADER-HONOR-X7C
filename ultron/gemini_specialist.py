@@ -12,6 +12,29 @@ FIELDS = {"decision", "confidence", "rationale", "supporting_factors",
           "risks", "invalidation_conditions", "data_quality"}
 
 
+def classify_failure(exc):
+    """Categoria segura da falha, sem corpo nem segredo."""
+    text = (type(exc).__name__ + " " + str(exc)).lower()
+    for code in ("401", "403", "429"):
+        if code in text:
+            return "HTTP_" + code
+    if any(c in text for c in ("500", "502", "503", "504")):
+        return "HTTP_5XX_INDISPONIVEL"
+    if "timeout" in text or "timed out" in text:
+        return "TIMEOUT"
+    if "não configurada" in text or "nao configurada" in text \
+            or "sem chave" in text:
+        return "SEM_CHAVE"
+    if "json" in text:
+        return "JSON_INVALIDO"
+    if "vazi" in text or "empty" in text:
+        return "RESPOSTA_VAZIA"
+    if any(c in text for c in ("urlopen", "connection", "network",
+                               "errno", "dns", "ssl")):
+        return "CONEXAO"
+    return "FALHA_" + type(exc).__name__.upper()
+
+
 def validate(raw):
     if not isinstance(raw, dict) or set(raw) != FIELDS:
         return None
@@ -39,12 +62,18 @@ def opinion(provider, snapshot, model_id="mock"):
             "rationale": "abstenção", "supporting_factors": [],
             "risks": [], "invalidation_conditions": [],
             "data_quality": "INSUFFICIENT"}
+    failure = None
     try:
-        result = validate(provider(snapshot))
-    except Exception:
+        raw = provider(snapshot)
+        result = validate(raw)
+        if result is None:
+            failure = "RESPOSTA_INVALIDA"
+    except Exception as exc:
         result = None
+        failure = classify_failure(exc)
     out = result or base
     out = dict(out)
+    out["failure_class"] = failure
     out["model_id"] = model_id
     out["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     out["latency_ms"] = round((time.time() - start) * 1000)
