@@ -140,8 +140,9 @@ def format_history(trades, position, audit, limit=8):
                 total=len(blocks)))
     if not lines:
         return ("Nenhuma entrada simulada registrada ainda. O motor "
-                "registra entradas somente em PEPEUSDT; sinais COMPRA "
-                "de outros pares no scanner não são operações. Quando "
+                "registra entradas multi-asset nas carteiras A/B nos "
+                "pares elegíveis; COMPRA no scanner só vira operação "
+                "após Sentinel e Risk. Quando "
                 "houver abertura/fechamento simulado, fica salvo aqui "
                 "e no diário exportável.")
     return "\n".join(lines)

@@ -28,40 +28,34 @@ class DashboardSnapshotTests(unittest.TestCase):
         eng = UltronEngine(portfolio=PaperPortfolio())
         snap = eng.dashboard_snapshot(updated_at="07:45:00")
         self.assertTrue(snap["paper_only"])
-        self.assertEqual(snap["cash"], 50.0)
-        self.assertEqual(snap["equity"], 50.0)
+        self.assertEqual(snap["cash"], 100.0)  # A+B consolidados
+        self.assertEqual(snap["equity"], 100.0)
         self.assertEqual(snap["pnl_day"], 0.0)
         self.assertIsNone(snap["position"])
         self.assertEqual(snap["updated_at"], "07:45:00")
-        self.assertEqual(snap["risk"]["initial_cash"], 50.0)
-        self.assertEqual(snap["risk"]["risk_fraction"], 0.005)
+        self.assertEqual(snap["risk"]["initial_cash"], 100.0)
+        self.assertEqual(snap["risk"]["wallets"]["A"]["risk"], 0.005)
+        self.assertEqual(snap["risk"]["wallets"]["B"]["agg_cap"], 0.20)
+        self.assertEqual(snap["risk"]["notional_fraction"], 0.20)
         self.assertEqual(snap["risk"]["scan_seconds"], 30)
-        self.assertEqual(snap["risk"]["daily_loss_limit"], 1.50)
+        self.assertEqual(snap["risk"]["daily_loss_fraction"], 0.15)
+        self.assertIn("A 0/10", snap["position_text"])
         self.assertEqual(snap["risk"]["fee"], 0.001)
 
-    def test_posicao_aberta_com_marcacao(self):
-        pf = PaperPortfolio()
-        pf.open_position("PEPEUSDT", _sizing(), candle_id=1)
-        eng = UltronEngine(portfolio=pf)
-        snap = eng.dashboard_snapshot(mark_price=0.11,
-                                      updated_at="08:00:00")
-        self.assertAlmostEqual(snap["cash"], 39.99)
-        self.assertAlmostEqual(snap["equity"], 39.99 + 11.0)
-        self.assertAlmostEqual(snap["pnl_day"], snap["equity"] - 50.0)
-        self.assertAlmostEqual(snap["unrealized_pnl"], 11.0 - 10.01)
-        self.assertEqual(snap["position"]["symbol"], "PEPEUSDT")
-        self.assertEqual(snap["position"]["stop"], 0.09)
-        self.assertEqual(snap["position"]["target"], 0.115)
-
-    def test_posicao_sem_marcacao_indisponivel_nao_inventa(self):
-        pf = PaperPortfolio()
-        pf.open_position("PEPEUSDT", _sizing(), candle_id=1)
-        eng = UltronEngine(portfolio=pf)
-        snap = eng.dashboard_snapshot(mark_price=None)
-        self.assertIsNone(snap["equity"])
-        self.assertIsNone(snap["pnl_day"])
-        self.assertIsNone(snap["unrealized_pnl"])
-        self.assertIsNotNone(snap["position"])
+    def test_posicao_aberta_reflete_caixa_ab(self):
+        eng = UltronEngine(portfolio=PaperPortfolio())
+        pos, outcome = eng.ab.open_position(
+            "B", "PUMPUSDT", _sizing(), score=6, candle_id=1)
+        self.assertIsNotNone(pos, outcome)
+        eng._prices = {"PUMPUSDT": 0.11}
+        snap = eng.dashboard_snapshot(updated_at="08:00:00")
+        self.assertAlmostEqual(snap["ab"]["B"]["equity"],
+                               snap["ab"]["B"]["cash"] + pos["qty"] * 0.11)
+        self.assertAlmostEqual(snap["equity"],
+                               snap["ab"]["A"]["equity"]
+                               + snap["ab"]["B"]["equity"])
+        self.assertIn("B 1/10", snap["position_text"])
+        self.assertIn("PUMPUSDT", snap["position_text"])
 
     def test_export_diary_grava_json_e_csv(self):
         eng = UltronEngine(portfolio=PaperPortfolio())

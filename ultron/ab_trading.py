@@ -2,7 +2,8 @@
 
 A: 50 USDT, risco até 0,5%/operação, teto agregado aberto 10%.
 B: 50 USDT, risco até 2%/operação, teto agregado aberto 20%.
-Até 10 posições simultâneas por carteira, uma por símbolo, tamanho
+Até 10 posições simultâneas por carteira, uma por símbolo, valor
+máximo de 20% da equity por posição nova, tamanho
 proporcional ao score (risco = teto * score/6), perda diária máxima
 15% por carteira bloqueia novas entradas. Persistência JSON atômica
 com checksum e backup; migração do ledger legado para a carteira A
@@ -14,7 +15,7 @@ import json
 import math
 import os
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 PAPER_ONLY = True
 SCHEMA = 1
@@ -24,10 +25,48 @@ WALLETS = {
 }
 MAX_POSITIONS = 10
 DAILY_LOSS_LIMIT = 0.15
+# Teto de valor (notional) por posição nova: 20% da equity da carteira.
+MAX_POSITION_NOTIONAL_FRACTION = 0.20
+LOCAL_TZ = timezone(timedelta(hours=-3))  # America/Fortaleza, sem DST
 
 
 def _agora():
     return datetime.now(timezone.utc).isoformat()
+
+
+def local_time_text(iso):
+    """Horário de entrada em America/Fortaleza (UTC-3), rotulado."""
+    if not iso:
+        return "horário indisponível"
+    try:
+        dt = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    except ValueError:
+        return str(iso)[:16].replace("T", " ")
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(LOCAL_TZ).strftime("%d/%m %H:%M") + " (local)"
+
+
+def cap_position_sizing(sizing, equity):
+    """Limita o valor da posição a 20% da equity, escalando a quantidade.
+
+    Preserva stop/alvo e proporcionalidade: quantidade, custo, perda
+    estimada no stop e orçamento de risco caem pelo mesmo fator.
+    Posições já abertas não passam por aqui (teto só p/ novas entradas).
+    """
+    out = dict(sizing)
+    cap = equity * MAX_POSITION_NOTIONAL_FRACTION
+    cost = float(out.get("entry_cost") or 0.0)
+    out["notional_cap"] = cap
+    out["notional_capped"] = False
+    if cost > cap > 0:
+        factor = cap / cost
+        for key in ("quantity", "entry_cost", "estimated_loss_at_stop",
+                    "risk_budget"):
+            if isinstance(out.get(key), (int, float)):
+                out[key] = float(out[key]) * factor
+        out["notional_capped"] = True
+    return out
 
 
 def _checksum(payload):
@@ -159,10 +198,26 @@ class ABPortfolios:
             total += pos["qty"] * price if price else pos["entry_cost"]
         return total
 
-    def open_risk(self, name):
+    def open_risk_initial(self, name):
+        """Perda estimada no stop calculada na abertura de cada posição."""
         w = self.state["wallets"][name]
         return sum(p.get("estimated_loss_at_stop", 0.0)
                    for p in w["positions"].values())
+
+    def open_risk(self, name, prices=None):
+        """Risco atual até o stop, do preço de marcação até o stop.
+
+        Sem preço atual, usa a perda estimada inicial da posição.
+        """
+        w = self.state["wallets"][name]
+        total = 0.0
+        for sym, pos in w["positions"].items():
+            price = (prices or {}).get(sym)
+            if price:
+                total += pos["qty"] * max(price - pos["stop"], 0.0)
+            else:
+                total += pos.get("estimated_loss_at_stop", 0.0)
+        return total
 
     def summary(self, prices=None):
         out = {}
@@ -176,8 +231,9 @@ class ABPortfolios:
                 if w["day_start"] else 0.0,
                 "positions": copy.deepcopy(w["positions"]),
                 "trades": copy.deepcopy(w["trades"]),
-                "open_risk": self.open_risk(name),
-                "open_risk_pct": self.open_risk(name) / equity * 100
+                "open_risk": self.open_risk(name, prices),
+                "open_risk_initial": self.open_risk_initial(name),
+                "open_risk_pct": self.open_risk(name, prices) / equity * 100
                 if equity else 0.0,
                 "ops": len(w["trades"]),
                 "blocks": [e for e in w["audit"]
@@ -208,6 +264,7 @@ class ABPortfolios:
                       reason="", ts=None):
         cfg = WALLETS[name]
         equity = self.equity(name)
+        sizing = cap_position_sizing(sizing, equity)
         block = self.entry_block_reason(name, symbol, equity)
         if block:
             self._record_block(name, symbol, block)
@@ -247,6 +304,8 @@ class ABPortfolios:
                 "estimated_loss_at_stop":
                     float(sizing["estimated_loss_at_stop"]),
                 "score": score, "reason": reason,
+                "notional_cap": sizing.get("notional_cap"),
+                "notional_capped": bool(sizing.get("notional_capped")),
                 "opened_at": ts or _agora(), "candle_id": candle_id,
                 "paper_only": True,
             }
@@ -319,12 +378,15 @@ def format_ab(summary, prices=None, ranking=None, universe=""):
         lines.append(
             "Carteira {n} (risco até {r:.1f}%/trade, teto {cap:.0f}%): "
             "equity {eq:.2f} caixa {cash:.2f} PnL dia {pnl:+.2f} "
-            "posições {npos}/10 risco aberto {risk:.2f} USDT "
-            "({rp:.1f}%) drawdown dia {dd:+.1f}% operações {ops}".format(
+            "posições {npos}/10 valor máx {notional:.0f}%/posição "
+            "risco atual até stop {risk:.2f} USDT ({rp:.1f}%; inicial "
+            "{risk0:.2f}) drawdown dia {dd:+.1f}% operações {ops}".format(
                 n=name, r=WALLETS[name]["risk"] * 100,
                 cap=WALLETS[name]["agg_cap"] * 100, eq=s["equity"],
                 cash=s["cash"], pnl=s["pnl_day"],
                 npos=len(s["positions"]), risk=s["open_risk"],
+                notional=MAX_POSITION_NOTIONAL_FRACTION * 100,
+                risk0=s.get("open_risk_initial", s["open_risk"]),
                 rp=s["open_risk_pct"], dd=s["drawdown_day_pct"],
                 ops=s["ops"]))
         for sym, pos in sorted(s["positions"].items()):
@@ -334,15 +396,18 @@ def format_ab(summary, prices=None, ranking=None, universe=""):
             lines.append(
                 "  ABERTA {sym} {when} entrada {entry:.8g} qtd {qty:.8g} "
                 "valor {cost:.2f} stop {stop:.8g} alvo {target:.8g} "
-                "risco {rb:.2f} USDT ({rp:.2f}%) score {score}/6 "
+                "risco inicial {rb:.2f} USDT ({rp:.2f}%) risco atual "
+                "até stop {rcur} score {score}/6 "
                 "{reason} atual {cur} PnL {pnl}".format(
                     sym=sym,
-                    when=(pos.get("opened_at") or "")[:16].replace("T", " "),
+                    when=local_time_text(pos.get("opened_at")),
                     entry=pos["entry"], qty=pos["qty"],
                     cost=pos["entry_cost"], stop=pos["stop"],
                     target=pos["target"], rb=pos["risk_budget"],
                     rp=pos.get("risk_pct", 0), score=pos.get("score"),
                     reason=pos.get("reason") or "",
+                    rcur=(f"{pos['qty'] * max(price - pos['stop'], 0.0):.2f} USDT"
+                          if price else "indisponível"),
                     cur=f"{price:.8g}" if price else "indisponível",
                     pnl=f"{pnl:+.4f}" if pnl is not None else "indisponível"))
         for trade in reversed(s["trades"][-5:]):

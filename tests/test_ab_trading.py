@@ -2,7 +2,9 @@ import os
 import tempfile
 import unittest
 
-from ultron.ab_trading import ABPortfolios, format_ab, scaled_risk_fraction
+from ultron.ab_trading import (ABPortfolios, cap_position_sizing,
+                               format_ab, local_time_text,
+                               scaled_risk_fraction)
 from ultron.risk_manager import size_position
 
 
@@ -95,6 +97,43 @@ class ABTests(unittest.TestCase):
                              universe="20 pares", ranking="SOLUSDT")
             self.assertIn("Carteira B", text)
             self.assertIn("ABERTA SOLUSDT", text)
+
+    def test_notional_cap_20pct_tight_stop_preserves_cash(self):
+        # Stop apertado: sem teto, B alocaria quase todo o caixa.
+        tight = sizing(risk=0.02, atr=0.2)
+        self.assertGreater(tight["entry_cost"], 10.0)
+        capped = cap_position_sizing(tight, equity=50.0)
+        self.assertAlmostEqual(capped["entry_cost"], 10.0)
+        self.assertTrue(capped["notional_capped"])
+        self.assertLess(capped["estimated_loss_at_stop"],
+                        tight["estimated_loss_at_stop"])
+        for name in ("A", "B"):
+            ab = ABPortfolios()
+            pos, outcome = ab.open_position(
+                name, "PUMPUSDT", sizing(risk=0.02, atr=0.2), 6,
+                candle_id=1, ts="2026-12-30T12:36:00+00:00")
+            self.assertIsNotNone(pos, outcome)
+            self.assertLessEqual(pos["entry_cost"], 10.0 + 1e-9)
+            self.assertGreaterEqual(ab.wallet(name)["cash"], 40.0 - 1e-9)
+            text = format_ab(ab.summary({"PUMPUSDT": 100.0}),
+                             prices={"PUMPUSDT": 100.0})
+            self.assertIn("valor máx 20%/posição", text)
+            self.assertIn("risco inicial", text)
+            self.assertIn("risco atual até stop", text)
+            self.assertIn("30/12 09:36 (local)", text)
+
+    def test_existing_position_not_closed_by_notional_cap(self):
+        ab = ABPortfolios()
+        pos, _ = ab.open_position("B", "PUMPUSDT", sizing(risk=0.02), 6,
+                                  candle_id=1)
+        # Simula posição antiga acima do teto: migração não fecha.
+        ab.state["wallets"]["B"]["positions"]["PUMPUSDT"]["entry_cost"] = 50.0
+        ab.flush()
+        self.assertIn("PUMPUSDT", ab.wallet("B")["positions"])
+
+    def test_local_time_fortaleza(self):
+        self.assertEqual(local_time_text("2026-12-30T12:36:00+00:00"),
+                         "30/12 09:36 (local)")
 
     def test_legacy_migration_preserves_history(self):
         legacy = {"cash": 49.0, "day_start": 50.0, "day": "2026-12-30",

@@ -179,20 +179,20 @@ KV = """
                 InfoCard:
                     height: root.card_height
                     CardTitle:
-                        text: "SALDO SIMULADO"
+                        text: "CAIXA A+B SIMULADO"
                     CardValue:
                         text: root.cash
                 InfoCard:
                     height: root.card_height
                     CardTitle:
-                        text: "PNL DO DIA"
+                        text: "PNL DO DIA A+B"
                     CardValue:
                         text: root.pnl_day
                         color: root.pnl_color
                 InfoCard:
                     height: root.card_height
                     CardTitle:
-                        text: "POSIÇÃO"
+                        text: "POSIÇÕES A/B"
                     Label:
                         text: root.position_text
                         color: (1, 1, 1, 1)
@@ -210,13 +210,13 @@ KV = """
                 InfoCard:
                     height: root.card_height
                     CardTitle:
-                        text: "PATRIMÔNIO"
+                        text: "PATRIMÔNIO A+B"
                     CardValue:
                         text: root.equity
                 InfoCard:
                     height: root.card_height
                     CardTitle:
-                        text: "PEPE/USDT"
+                        text: "CARTEIRAS A/B"
                     Label:
                         text: root.pepe_price
                         color: (0.30, 0.85, 0.90, 1)
@@ -225,7 +225,7 @@ KV = """
                         halign: "left"
                         text_size: self.size
                     Label:
-                        text: "Sinal: " + root.pepe_signal
+                        text: root.pepe_signal
                         color: (0.88, 0.85, 0.96, 1)
                         font_size: "12sp"
                         halign: "left"
@@ -523,8 +523,10 @@ TAB_CONTENT = {
         "Mercados",
         "Scanner multimoedas real logo abaixo, com dados públicos da "
         "Binance. Toque em INICIAR para analisar os mercados. "
-        "Entradas simuladas são registradas somente em PEPEUSDT; "
-        "COMPRA em outro par é só sinal do scanner, não operação.",
+        "Entradas simuladas multi-asset nas carteiras A/B, nos pares "
+        "Spot USDT elegíveis do ranking, com caixa de entradas logo "
+        "abaixo. COMPRA no scanner só vira operação se passar pelo "
+        "Sentinel e pelo Risk.",
     ),
     "radar": (
         "Radar de memecoins",
@@ -628,10 +630,7 @@ class RootUI(BoxLayout):
         if data.get("scanner_text"):
             self._scanner_raw = data["scanner_text"]
             self.scanner_text = self._format_scanner(data["scanner_text"])
-        if data.get("pepe_price"):
-            self.pepe_price = data["pepe_price"]
-        if data.get("pepe_signal"):
-            self.pepe_signal = data["pepe_signal"]
+        # Card A/B vem do dashboard_snapshot; não restaurar PEPE antigo.
         if data.get("updated_at"):
             self.updated_at = data["updated_at"]
             self.state_badge = (
@@ -691,26 +690,28 @@ class RootUI(BoxLayout):
                 self.pnl_color = [1, 0.45, 0.45, 1]
             else:
                 self.pnl_color = [1, 1, 1, 1]
-        pos = dash.get("position")
-        if not pos:
-            self.position_text = "Nenhuma"
-        else:
-            self.position_text = (
-                f"{pos.get('symbol') or 'PEPEUSDT'}\n"
-                f"entrada {pos.get('entry'):.8g}\n"
-                f"stop {pos.get('stop'):.8g}  alvo {pos.get('target'):.8g}"
-            )
+        self.position_text = dash.get("position_text") or "A 0/10  •  B 0/10"
+        ab = dash.get("ab") or {}
+        if ab:
+            self.pepe_price = (
+                f"A {ab['A']['equity']:.2f}  •  B {ab['B']['equity']:.2f} USDT")
+            self.pepe_signal = (
+                f"Posições A {len(ab['A']['positions'])}/10  •  "
+                f"B {len(ab['B']['positions'])}/10")
         if dash.get("updated_at"):
             self.updated_at = dash["updated_at"]
         risk = dash.get("risk") or {}
         if risk:
             self.risk_text = normalize_display_text(
-                f"Capital inicial {risk['initial_cash']:.0f} USDT  •  "
-                "Spot público, sem chaves e sem ordens reais.\n"
-                f"Risco por operação: {risk['risk_fraction'] * 100:.1f}%  •  "
-                f"Varredura: {risk['scan_seconds']} segundos\n"
-                f"Trava de perda diária: {risk['daily_loss_limit']:.2f} USDT  •  "
-                f"Taxa estimada: {risk['fee'] * 100:.2f}%/lado\n"
+                "Carteiras paper A e B, 50 USDT cada  •  Spot público, "
+                "sem chaves e sem ordens reais.\n"
+                "A: risco até 0,5%/operação, teto agregado 10%  •  "
+                "B: até 2%/operação, teto agregado 20%\n"
+                "Até 10 posições por carteira  •  valor máximo de "
+                "20% da equity por posição nova\n"
+                f"Perda diária máxima: 15% por carteira bloqueia "
+                f"entradas  •  Varredura: {risk['scan_seconds']} segundos\n"
+                f"Taxa estimada: {risk['fee'] * 100:.2f}%/lado  •  "
                 f"Slippage estimado: {risk['slippage'] * 100:.2f}%/lado  •  "
                 "Sentinel e Risk podem vetar qualquer entrada simulada."
             )
@@ -953,8 +954,6 @@ class RootUI(BoxLayout):
         self._refresh_history(prices=snapshot.get("prices"),
                               universe=snapshot.get("universe", ""),
                               ranking=ranking)
-        self.pepe_price = snapshot["pepe_price"]
-        self.pepe_signal = snapshot["pepe_signal"]
         self.scanner_text = self._format_scanner(snapshot["scanner"])
         self.status = normalize_display_text(snapshot["status"])
         self.error_text = ""

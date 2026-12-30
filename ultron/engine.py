@@ -4,7 +4,9 @@ from datetime import datetime, timezone
 import certifi
 
 from ultron.portfolio import PaperPortfolio
-from ultron.ab_trading import ABPortfolios, WALLETS, scaled_risk_fraction
+from ultron.ab_trading import (ABPortfolios, MAX_POSITION_NOTIONAL_FRACTION,
+                               WALLETS, cap_position_sizing,
+                               scaled_risk_fraction)
 from ultron.risk_manager import size_position
 from ultron.sentinel import DEFAULT_DAILY_LOSS_LIMIT
 from ultron.sentinel import check as sentinel_check
@@ -151,47 +153,48 @@ class UltronEngine:
     scan_seconds = 30
 
     def dashboard_snapshot(self, mark_price=None, updated_at=None):
-        """Dados reais para os cards do dashboard, sem inventar valor.
+        """Cards consolidados das carteiras A/B, sem valor inventado.
 
-        Com posição aberta e sem preço de marcação, patrimônio e PnL
-        do dia voltam ``None`` (indisponível) em vez de reutilizar um
-        valor velho como se fosse atual.
+        Caixa, patrimônio e PnL somam A+B com preços de marcação do
+        scanner; posição sem preço usa o custo de entrada (conservador)
+        e o detalhe por carteira vai em ``ab``.
         """
-        pos = self.position
-        if pos and mark_price is None:
-            equity = None
-            pnl_day = None
-            unrealized = None
-        else:
-            equity = self.portfolio.equity(mark_price)
-            pnl_day = equity - self.day_start
-            unrealized = (self.portfolio.unrealized_pnl(mark_price)
-                          if pos else 0.0)
-        position_summary = None
-        if pos:
-            position_summary = {
-                "symbol": pos.get("symbol"),
-                "qty": pos.get("qty"),
-                "entry": pos.get("entry"),
-                "stop": pos.get("stop"),
-                "target": pos.get("target"),
-                "opened_at": pos.get("opened_at"),
-            }
+        prices = dict(self._prices)
+        if mark_price is not None:
+            prices.setdefault("PEPEUSDT", mark_price)
+        summary = self.ab.summary(prices)
+        cash = sum(summary[n]["cash"] for n in summary)
+        equity = sum(summary[n]["equity"] for n in summary)
+        day_start = sum(self.ab.wallet(n)["day_start"] for n in summary)
+        positions = {n: summary[n]["positions"] for n in summary}
+        total_pos = sum(len(v) for v in positions.values())
+        symbols = sorted({sym for v in positions.values() for sym in v})
         return {
             "paper_only": PAPER_ONLY,
-            "cash": self.cash,
+            "cash": cash,
             "equity": equity,
-            "pnl_day": pnl_day,
-            "realized_pnl": self.portfolio.realized_pnl(),
-            "unrealized_pnl": unrealized,
-            "day_start": self.day_start,
-            "position": position_summary,
+            "pnl_day": equity - day_start,
+            "realized_pnl": sum(
+                t.get("pnl_liquido", 0.0)
+                for n in summary for t in summary[n]["trades"]),
+            "unrealized_pnl": equity - cash - sum(
+                p["entry_cost"] for v in positions.values()
+                for p in v.values()),
+            "day_start": day_start,
+            "position": ({"symbol": ", ".join(symbols),
+                          "count": total_pos} if total_pos else None),
+            "position_text": (
+                f"A {len(positions['A'])}/10  •  B {len(positions['B'])}/10"
+                + (f"\n{', '.join(symbols)}" if symbols else "")),
+            "ab": summary,
             "updated_at": updated_at,
             "risk": {
-                "initial_cash": self.initial,
-                "risk_fraction": self.risk,
+                "initial_cash": sum(WALLETS[n]["initial"] for n in WALLETS),
+                "wallets": {n: dict(WALLETS[n]) for n in WALLETS},
+                "max_positions": 10,
+                "notional_fraction": MAX_POSITION_NOTIONAL_FRACTION,
+                "daily_loss_fraction": 0.15,
                 "scan_seconds": self.scan_seconds,
-                "daily_loss_limit": DEFAULT_DAILY_LOSS_LIMIT,
                 "fee": self.fee,
                 "slippage": self.slippage,
             },
@@ -403,6 +406,7 @@ class UltronEngine:
                     equity, sig.get("price"), sig.get("atr"),
                     risk_fraction=risk_fraction, fee=self.fee,
                     slippage=self.slippage))
+                sizing.update(cap_position_sizing(sizing, equity))
             except Exception as exc:
                 return {"liberado": False,
                         "motivo": f"erro:{type(exc).__name__}"[:120],
@@ -425,7 +429,9 @@ class UltronEngine:
                   <= sizing["risk_budget"] + 1e-9
                   and sizing["risk_budget"]
                   <= equity * WALLETS[name]["risk"] + 1e-9
-                  and sizing["entry_cost"] <= cash + 1e-9)
+                  and sizing["entry_cost"] <= cash + 1e-9
+                  and sizing["entry_cost"]
+                  <= equity * MAX_POSITION_NOTIONAL_FRACTION + 1e-9)
             return {"liberado": ok,
                     "motivo": "ok" if ok else "fora_dos_limites",
                     "paper_only": PAPER_ONLY}
