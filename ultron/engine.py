@@ -5,6 +5,7 @@ import certifi
 
 from ultron.portfolio import PaperPortfolio
 from ultron.risk_manager import size_position
+from ultron.sentinel import DEFAULT_DAILY_LOSS_LIMIT
 from ultron.sentinel import check as sentinel_check
 from ultron.veto_gate import decide as veto_decide
 
@@ -137,6 +138,74 @@ class UltronEngine:
     @property
     def last_decision(self):
         return self.portfolio.last_decision
+
+    # Intervalo real do loop de varredura usado pela interface.
+    scan_seconds = 30
+
+    def dashboard_snapshot(self, mark_price=None, updated_at=None):
+        """Dados reais para os cards do dashboard, sem inventar valor.
+
+        Com posição aberta e sem preço de marcação, patrimônio e PnL
+        do dia voltam ``None`` (indisponível) em vez de reutilizar um
+        valor velho como se fosse atual.
+        """
+        pos = self.position
+        if pos and mark_price is None:
+            equity = None
+            pnl_day = None
+            unrealized = None
+        else:
+            equity = self.portfolio.equity(mark_price)
+            pnl_day = equity - self.day_start
+            unrealized = (self.portfolio.unrealized_pnl(mark_price)
+                          if pos else 0.0)
+        position_summary = None
+        if pos:
+            position_summary = {
+                "symbol": pos.get("symbol"),
+                "qty": pos.get("qty"),
+                "entry": pos.get("entry"),
+                "stop": pos.get("stop"),
+                "target": pos.get("target"),
+                "opened_at": pos.get("opened_at"),
+            }
+        return {
+            "paper_only": PAPER_ONLY,
+            "cash": self.cash,
+            "equity": equity,
+            "pnl_day": pnl_day,
+            "realized_pnl": self.portfolio.realized_pnl(),
+            "unrealized_pnl": unrealized,
+            "day_start": self.day_start,
+            "position": position_summary,
+            "updated_at": updated_at,
+            "risk": {
+                "initial_cash": self.initial,
+                "risk_fraction": self.risk,
+                "scan_seconds": self.scan_seconds,
+                "daily_loss_limit": DEFAULT_DAILY_LOSS_LIMIT,
+                "fee": self.fee,
+                "slippage": self.slippage,
+            },
+        }
+
+    def export_diary(self, directory):
+        """Grava o diário da simulação em JSON e CSV no diretório dado.
+
+        Devolve os caminhos gravados. Falha de escrita levanta OSError
+        para a interface mostrar o erro real, sem prometer exportação.
+        """
+        os.makedirs(directory, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        json_path = os.path.join(
+            directory, f"ultron-diario-simulacao-{stamp}.json")
+        csv_path = os.path.join(
+            directory, f"ultron-diario-simulacao-{stamp}.csv")
+        with open(json_path, "w", encoding="utf-8") as fh:
+            fh.write(self.portfolio.export_json())
+        with open(csv_path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(self.portfolio.export_csv())
+        return {"json": json_path, "csv": csv_path}
 
     def get_symbols(self):
         info = get_json("/api/v3/exchangeInfo")
@@ -271,9 +340,13 @@ class UltronEngine:
             time.sleep(0.12)
         trade_status = "Scanner atualizado"
         if pepe:
-            trade_status = self._paper_pepe(pepe[0], pepe[1])
+            trade_status = self._paper_pepe(pepe[0], pepe[1]) \
+                or "Scanner atualizado"
         pprice = pepe[1]["price"] if pepe else 0
-        equity = self.cash + (self.position["qty"]*pprice if self.position else 0)
+        updated_at = datetime.now().strftime("%H:%M:%S")
+        dash = self.dashboard_snapshot(
+            mark_price=pprice if pepe else None, updated_at=updated_at)
+        equity = dash["equity"]
         lines = ["PAR             PREÇO              24H       SINAL"]
         for sym, price, change, tag in results:
             lines.append(f"{sym:12} {price:.8g}  {change:+.2f}%  {tag}")
@@ -284,8 +357,14 @@ class UltronEngine:
             lines.append(f"Alvo: {self.position['target']:.8g}")
         return {
             "cash": self.cash, "equity": equity,
-            "pepe_price": f"{pprice:.8g} USDT",
+            "pnl_day": dash["pnl_day"],
+            "realized_pnl": dash["realized_pnl"],
+            "unrealized_pnl": dash["unrealized_pnl"],
+            "position": dash["position"],
+            "updated_at": updated_at,
+            "risk": dash["risk"],
+            "pepe_price": f"{pprice:.8g} USDT" if pepe else "Sem dados",
             "pepe_signal": pepe[1]["score"].__str__()+"/6" if pepe else "Sem dados",
             "scanner": "\n".join(lines),
-            "status": trade_status + " • " + datetime.now().strftime("%H:%M:%S")
+            "status": trade_status + " • " + updated_at
         }
