@@ -4,8 +4,11 @@ A: 50 USDT, risco até 0,5%/operação, teto agregado aberto 10%.
 B: 50 USDT, risco até 2%/operação, teto agregado aberto 20%.
 Até 10 posições simultâneas por carteira, uma por símbolo, valor
 máximo de 20% da equity por posição nova, tamanho
-proporcional ao score (risco = teto * score/6), perda diária máxima
-15% por carteira bloqueia novas entradas. Persistência JSON atômica
+proporcional ao score (risco = teto * score/6), trava diária
+temporária de coleta em 100% do saldo/equity de referência do dia
+por carteira (decisão de Wilson em 2026-12-30): perda menor não
+bloqueia por essa trava; perda igual/maior bloqueia novas entradas.
+Persistência JSON atômica
 com checksum e backup; migração do ledger legado para a carteira A
 sem descartar histórico. Sem chave, sem ordem real.
 """
@@ -27,7 +30,8 @@ WALLETS = {
     "B": {"initial": 50.0, "risk": 0.02, "agg_cap": 0.20},
 }
 MAX_POSITIONS = 10
-DAILY_LOSS_LIMIT = 0.15
+DAILY_LOSS_LIMIT = 1.0  # fração da referência do dia (100%)
+DAILY_LOSS_MODE = "coleta_temporaria_100pct"
 # Teto de valor (notional) por posição nova: 20% da equity da carteira.
 MAX_POSITION_NOTIONAL_FRACTION = 0.20
 LOCAL_TZ = timezone(timedelta(hours=-3))  # America/Fortaleza, sem DST
@@ -83,11 +87,41 @@ def _wallet_state(name, day):
     cfg = WALLETS[name]
     return {"name": name, "initial": cfg["initial"], "cash": cfg["initial"],
             "positions": {}, "trades": [], "audit": [], "day": day,
-            "day_start": cfg["initial"], "seq": 0, "last_candles": {}}
+            "day_start": cfg["initial"], "seq": 0, "last_candles": {},
+            "daily_loss_limit_fraction": DAILY_LOSS_LIMIT,
+            "daily_loss_mode": DAILY_LOSS_MODE,
+            "daily_loss_reference": cfg["initial"]}
 
 
 class ABCorrompido(RuntimeError):
     pass
+
+
+def _ensure_daily_loss_mode(state):
+    """Registra modo de coleta sem inventar saldo nem apagar histórico."""
+    state["daily_loss_limit_fraction"] = DAILY_LOSS_LIMIT
+    state["daily_loss_mode"] = DAILY_LOSS_MODE
+    for name, w in (state.get("wallets") or {}).items():
+        mudou = (w.get("daily_loss_limit_fraction") != DAILY_LOSS_LIMIT
+                 or w.get("daily_loss_mode") != DAILY_LOSS_MODE)
+        w["daily_loss_limit_fraction"] = DAILY_LOSS_LIMIT
+        w["daily_loss_mode"] = DAILY_LOSS_MODE
+        referencia = w.get("day_start")
+        if not isinstance(referencia, (int, float)) \
+                or isinstance(referencia, bool) \
+                or not math.isfinite(referencia) or referencia < 0:
+            referencia = max(float(w.get("cash") or 0.0), 0.0)
+            w["day_start"] = referencia
+        w["daily_loss_reference"] = float(referencia)
+        audit = w.setdefault("audit", [])
+        if not any(e.get("event_id") ==
+                             "trava-diaria-coleta-100pct" for e in audit):
+            audit.append({
+                "event_id": "trava-diaria-coleta-100pct",
+                "tipo": "configuracao_risco", "ts": _agora(),
+                "detalhe": "trava diária temporária de coleta: 100% da "
+                           "referência do dia; demais controles ativos"})
+    return state
 
 
 class ABPortfolios:
@@ -120,7 +154,7 @@ class ABPortfolios:
                                "tipo": "migracao", "ts": _agora(),
                                "detalhe": "ledger PEPE legado migrado "
                                           "para carteira A"})
-        return state
+        return _ensure_daily_loss_mode(state)
 
     def _read(self, path):
         with open(path, encoding="utf-8") as fh:
@@ -131,7 +165,7 @@ class ABPortfolios:
         payload = doc["payload"]
         if payload.get("schema") != SCHEMA or not payload.get("paper_only"):
             raise ABCorrompido("estado inválido")
-        return payload
+        return _ensure_daily_loss_mode(payload)
 
     def _load(self, legacy):
         if not self.path or not os.path.exists(self.path):
@@ -316,6 +350,12 @@ class ABPortfolios:
                 "open_risk_initial": self.open_risk_initial(name),
                 "open_risk_pct": self.open_risk(name, prices) / equity * 100
                 if equity else 0.0,
+                "daily_loss_limit_fraction": DAILY_LOSS_LIMIT,
+                "daily_loss_mode": DAILY_LOSS_MODE,
+                "daily_loss_reference": w.get(
+                    "daily_loss_reference", w["day_start"]),
+                "daily_loss_limit_value": w.get(
+                    "daily_loss_reference", w["day_start"]) * DAILY_LOSS_LIMIT,
                 "ops": len(w["trades"]),
                 "blocks": [e for e in w["audit"]
                            if e.get("tipo") == "bloqueio"],
@@ -328,7 +368,12 @@ class ABPortfolios:
             for name, w in s["wallets"].items():
                 if w["day"] != day:
                     w["day"] = day
-                    w["day_start"] = self.equity(name, prices)
+                    # Referência nunca negativa: equity zerada/negativa
+                    # mantém trava fechada até nova referência válida.
+                    w["day_start"] = max(self.equity(name, prices), 0.0)
+                    w["daily_loss_reference"] = w["day_start"]
+                    w["daily_loss_limit_fraction"] = DAILY_LOSS_LIMIT
+                    w["daily_loss_mode"] = DAILY_LOSS_MODE
         self._mutate(fn)
 
     def entry_block_reason(self, name, symbol, equity):
@@ -337,7 +382,14 @@ class ABPortfolios:
             return "duplicado"
         if len(w["positions"]) >= MAX_POSITIONS:
             return "max_posicoes"
-        if equity <= w["day_start"] * (1 - DAILY_LOSS_LIMIT):
+        referencia = w.get("daily_loss_reference", w.get("day_start"))
+        if isinstance(equity, bool) or not isinstance(equity, (int, float)) \
+                or not math.isfinite(equity) \
+                or isinstance(referencia, bool) \
+                or not isinstance(referencia, (int, float)) \
+                or not math.isfinite(referencia) or referencia <= 0:
+            return "perda_diaria"
+        if equity <= referencia * (1 - DAILY_LOSS_LIMIT):
             return "perda_diaria"
         return None
 
@@ -378,7 +430,9 @@ class ABPortfolios:
         if isinstance(score, bool) or not isinstance(score, int) \
                 or not 0 <= score <= 6:
             return reject("score_invalido")
-        if not math.isfinite(equity) or equity <= 0 \
+        if math.isfinite(equity) and equity <= 0:
+            return reject("perda_diaria")
+        if not math.isfinite(equity) \
                 or not math.isfinite(cash) or cash < 0:
             return reject("patrimonio_invalido")
         qty, entry = num("quantity"), num("entry_fill")

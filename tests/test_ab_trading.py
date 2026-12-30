@@ -66,17 +66,19 @@ class ABTests(unittest.TestCase):
             self.assertIsNone(pos)
             self.assertEqual(outcome, "teto_agregado")
 
-    def test_daily_loss_blocks_after_restart(self):
+    def test_daily_loss_collection_mode_after_restart(self):
+        # Coleta temporária: -20% não bloqueia; referência preservada.
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "ab.json")
             ab = ABPortfolios(path=path)
             ab.state["wallets"]["A"]["cash"] = 40.0  # -20% no dia
             ab.flush()
             reopened = ABPortfolios(path=path)
+            self.assertEqual(
+                reopened.wallet("A")["daily_loss_reference"], 50.0)
             pos, outcome = reopened.open_position(
-                "A", "BTCUSDT", sizing(), 6, candle_id=1)
-            self.assertIsNone(pos)
-            self.assertEqual(outcome, "perda_diaria")
+                "A", "BTCUSDT", sizing(equity=40.0), 6, candle_id=1)
+            self.assertIsNotNone(pos, outcome)
 
     def test_stop_target_and_pnl_fees(self):
         ab = ABPortfolios()

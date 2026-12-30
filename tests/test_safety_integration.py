@@ -68,13 +68,13 @@ class TestEngineSafety(unittest.TestCase):
             self.assertIsNone(e.position)
             self.assertEqual(e.cash, 50.0)
 
-    def test_trava_perda_diaria_bloqueia(self):
+    def test_trava_coleta_100pct_so_bloqueia_ao_zerar(self):
         e = UltronEngine()
-        e.cash = 48.4  # day_start 50, limite 1.50
-        status = e._paper_pepe(row(1), dict(SIG))
-        self.assertIn("Bloqueado pelo Sentinel", status)
-        self.assertEqual(e.last_decision["detalhe"], "trava_perda_diaria")
-        self.assertIsNone(e.position)
+        e.cash = 48.4  # perda menor que 100% da referência
+        self.assertTrue(sentinel_check(SIG, e.cash, 50.0)["liberado"])
+        bloqueado = sentinel_check(SIG, 0.0, 50.0)
+        self.assertFalse(bloqueado["liberado"])
+        self.assertEqual(bloqueado["motivo"], "trava_perda_diaria")
 
     def test_sem_sinal_sem_entrada(self):
         e = UltronEngine()

@@ -3,11 +3,12 @@ from datetime import datetime, timezone
 
 from ultron.opportunities import OpportunityBook, format_opportunities
 from ultron.portfolio import PaperPortfolio
-from ultron.ab_trading import (ABPortfolios, MAX_POSITION_NOTIONAL_FRACTION,
+from ultron.ab_trading import (ABPortfolios, DAILY_LOSS_LIMIT,
+                               DAILY_LOSS_MODE,
+                               MAX_POSITION_NOTIONAL_FRACTION,
                                WALLETS, cap_position_sizing,
                                scaled_risk_fraction)
 from ultron.risk_manager import size_position
-from ultron.sentinel import DEFAULT_DAILY_LOSS_LIMIT
 from ultron.sentinel import check as sentinel_check
 from ultron.veto_gate import decide as veto_decide
 from ultron.candle_quality import CandleError, validate_klines
@@ -214,7 +215,8 @@ class UltronEngine:
                 "wallets": {n: dict(WALLETS[n]) for n in WALLETS},
                 "max_positions": 10,
                 "notional_fraction": MAX_POSITION_NOTIONAL_FRACTION,
-                "daily_loss_fraction": 0.15,
+                "daily_loss_fraction": DAILY_LOSS_LIMIT,
+                "daily_loss_mode": DAILY_LOSS_MODE,
                 "scan_seconds": self.scan_seconds,
                 "fee": self.fee,
                 "slippage": self.slippage,

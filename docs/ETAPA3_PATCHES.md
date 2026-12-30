@@ -33,7 +33,7 @@ sem APK nesta etapa. Backup prévio fora do repo em
    métricas A e B separadas. `termux/backtest.py` rotulado LEGADO.
 
 ## Pendências de Wilson (comportamento atual seguro mantido)
-- Trava diária: segue Sentinel 1,50 USDT + A/B 15% (não decidido).
+- Trava diária: decisão posterior de Wilson em 2026-12-30, coleta temporária em 100% da referência do dia por carteira, demais controles ativos.
 - Cooldown pós-STOP: segue sem cooldown (não decidido).
 - A≈B pelo teto de valor 20%: segue igual (não decidido) — o
   backtest confirmou A e B idênticas no período congelado.

@@ -136,7 +136,7 @@ def harris_report(state, prices=None, daily_goal=None, today=None):
 
     daily_goal é meta de acompanhamento definida pelo usuário (USDT);
     sem meta definida, mostra apenas resultado e limite vigente de
-    perda diária (15% do início do dia, regra atual do motor, apenas
+    perda diária (100% da referência do dia, coleta temporária, apenas
     exibida — este módulo não bloqueia nem libera entradas).
     """
     today = today or datetime.now(LOCAL_TZ).date()
@@ -163,8 +163,10 @@ def harris_report(state, prices=None, daily_goal=None, today=None):
             "daily_goal": daily_goal,
             "goal_progress_pct": (pnl_today / daily_goal * 100
                                   if daily_goal else None),
-            "daily_loss_limit_value": day_start * 0.15,
-            "distance_to_loss_limit": equity - day_start * 0.85,
+            "daily_loss_limit_fraction": 1.0,
+            "daily_loss_mode": "coleta_temporaria_100pct",
+            "daily_loss_limit_value": day_start * 1.0,
+            "distance_to_loss_limit": equity - day_start * 0.0,
         }
     return out
 

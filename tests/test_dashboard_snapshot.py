@@ -38,7 +38,7 @@ class DashboardSnapshotTests(unittest.TestCase):
         self.assertEqual(snap["risk"]["wallets"]["B"]["agg_cap"], 0.20)
         self.assertEqual(snap["risk"]["notional_fraction"], 0.20)
         self.assertEqual(snap["risk"]["scan_seconds"], 30)
-        self.assertEqual(snap["risk"]["daily_loss_fraction"], 0.15)
+        self.assertEqual(snap["risk"]["daily_loss_fraction"], 1.0)
         self.assertIn("A 0/10", snap["position_text"])
         self.assertEqual(snap["risk"]["fee"], 0.001)
 
