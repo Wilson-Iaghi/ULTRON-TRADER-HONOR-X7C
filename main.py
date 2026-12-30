@@ -182,7 +182,6 @@ class RootUI(BoxLayout):
         self.scanner_text = s["scanner"]
         self.status = s["status"]
         self.ai_status = s.get("ai_status", "Gemini: AGUARDAR  •  OpenRouter: AGUARDAR\\nConsenso: AGUARDAR")
-        self.ai_status = s.get("ai_status", "Gemini: AGUARDAR  •  OpenRouter: AGUARDAR\\nConsenso: AGUARDAR")
 
 class UltronAndroidApp(App):
     def build(self):
