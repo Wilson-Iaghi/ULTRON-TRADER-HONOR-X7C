@@ -175,6 +175,7 @@ KV = """
                     do_scroll_y: True
                     Label:
                         text: root.scanner_text
+                        markup: True
                         size_hint: None, None
                         size: max(self.texture_size[0], self.parent.width), max(self.texture_size[1], self.parent.height)
                         text_size: None, None
@@ -223,6 +224,9 @@ KV = """
                 hint_text: "Chave Gemini (opcional)"
                 password: True
                 multiline: False
+                use_bubble: True
+                use_handles: True
+                write_tab: False
                 size_hint_y: None
                 height: dp(50)
                 padding: dp(12), dp(14)
@@ -233,6 +237,9 @@ KV = """
                 hint_text: "Chave OpenRouter (opcional)"
                 password: True
                 multiline: False
+                use_bubble: True
+                use_handles: True
+                write_tab: False
                 size_hint_y: None
                 height: dp(50)
                 padding: dp(12), dp(14)
@@ -255,6 +262,12 @@ KV = """
                 valign: "middle"
                 color: (0.70, 0.80, 0.90, 1)
                 font_size: "11sp"
+
+            Widget:
+                id: keyboard_spacer
+                size_hint_y: None
+                height: dp(24)
+"""
 
 
 class RootUI(BoxLayout):
@@ -279,7 +292,14 @@ class RootUI(BoxLayout):
             portfolio_path=os.path.join(base, "paper_portfolio.json")
         )
         self.worker = None
+        Window.bind(keyboard_height=self._on_keyboard_height)
         self._refresh_key_status()
+
+    def _on_keyboard_height(self, _window, height):
+        try:
+            self.ids.keyboard_spacer.height = dp(24) + max(0, height or 0)
+        except Exception:
+            pass
 
     def ensure_visible(self, widget):
         def _scroll(_dt):
@@ -290,6 +310,7 @@ class RootUI(BoxLayout):
             except Exception:
                 pass
         Clock.schedule_once(_scroll, 0.25)
+        Clock.schedule_once(_scroll, 0.65)
 
     def _refresh_key_status(self):
         state = configured_status(self.config_dir)
@@ -382,12 +403,26 @@ class RootUI(BoxLayout):
                 time.sleep(1)
         Clock.schedule_once(lambda dt: setattr(self, "status", "Robô pausado."))
 
+    @staticmethod
+    def _format_scanner(text):
+        out = []
+        for line in (text or "").replace("\\n", "\n").splitlines():
+            esc = line.replace("&", "&amp;").replace("[", "&bl;").replace("]", "&br;")
+            if "COMPRA" in line:
+                esc = "[color=3ddc84][b]" + esc + "[/b][/color]"
+            elif "%" in line and "+" in line:
+                esc = "[color=a7e8bd]" + esc + "[/color]"
+            elif "%" in line and "-" in line:
+                esc = "[color=f2b8b5]" + esc + "[/color]"
+            out.append(esc)
+        return "\n".join(out)
+
     def _update_ui(self, snapshot):
         self.equity = f'{snapshot["equity"]:.4f} USDT'
         self.cash = f'{snapshot["cash"]:.4f} USDT'
         self.pepe_price = snapshot["pepe_price"]
         self.pepe_signal = snapshot["pepe_signal"]
-        self.scanner_text = snapshot["scanner"]
+        self.scanner_text = self._format_scanner(snapshot["scanner"])
         self.status = snapshot["status"]
         self.ai_status = snapshot.get(
             "ai_status",

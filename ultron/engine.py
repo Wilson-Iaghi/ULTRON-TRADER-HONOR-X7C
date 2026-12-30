@@ -266,6 +266,6 @@ class UltronEngine:
             "cash": self.cash, "equity": equity,
             "pepe_price": f"{pprice:.8g} USDT",
             "pepe_signal": pepe[1]["score"].__str__()+"/6" if pepe else "Sem dados",
-            "scanner": "\\n".join(lines),
+            "scanner": "\n".join(lines),
             "status": trade_status + " • " + datetime.now().strftime("%H:%M:%S")
         }
