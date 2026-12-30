@@ -1,39 +1,24 @@
 # Integração multi-IA — laboratório
 
 ## Estado técnico
-- Gemini: adaptador HTTP real em `ultron/gemini_client.py`.
-- OpenRouter: adaptador HTTP real em `ultron/openrouter_client.py`.
-- Coordenador: `ultron/ai_coordinator.py` dispara os dois provedores em paralelo e aplica prazo global.
-- Contrato: opiniões validadas por `ultron.gemini_specialist.validate`; saída vazia, inválida, falha ou timeout vira AGUARDAR.
-- Autoridade: o coordenador é consultivo (`execution_authority=False`). Sentinel e Risk continuam soberanos e nenhum provedor pode enviar ordens.
+- Gemini e OpenRouter têm adaptadores HTTP reais e são consultados em paralelo.
+- A resposta passa por contrato JSON estrito; erro, timeout ou conteúdo inválido gera AGUARDAR.
+- O painel mostra a opinião e o estado de cada provedor; resposta válida não significa decisão favorável.
+- O coordenador é consultivo (execution_authority=False). Sentinel e Risk mantêm veto soberano; opiniões não autorizam entradas.
 
-## Credenciais locais
-Nunca coloque chaves no GitHub, no APK, em capturas de tela ou logs.
-O Gemini lê `GEMINI_API_KEY` ou `gemini.env`; OpenRouter lê `OPENROUTER_API_KEY` ou `openrouter.env`.
-Os arquivos ficam no diretório `ULTRON_CONFIG_DIR` (se definido), ou em `~/.config/ultron/`.
-Proteja o diretório e os arquivos com permissões privadas (diretório 700, arquivos 600).
-Modelos podem ser escolhidos por `GEMINI_MODEL` e `OPENROUTER_MODEL`; não há troca silenciosa.
+## Configuração no Android
+1. Abra a seção CENTRAL MULTI-IA.
+2. Cole a chave Gemini e/ou OpenRouter nos campos protegidos (senha oculta).
+3. Toque em SALVAR CHAVES NO CELULAR.
+4. Os campos são limpos após salvar. Campos vazios preservam uma chave anteriormente salva.
+5. As chaves são gravadas em private_config/providers.env no diretório privado de dados do aplicativo, com permissões restritivas quando suportadas pelo Android.
 
-## Exemplo de uso
-```python
-from ultron.ai_coordinator import coordinate
-from ultron.gemini_client import analyze as gemini_analyze
-from ultron.openrouter_client import analyze as openrouter_analyze
+O armazenamento é isolado pelo sandbox do Android, mas o arquivo não é criptografado por uma chave do Android Keystore nesta versão. Proteja o aparelho e não compartilhe backups desprotegidos. Não coloque chaves no GitHub, em capturas de tela, logs ou no chat. Para remover uma chave, não salve um campo vazio esperando apagá-la; a remoção ainda não está implementada.
 
-result = coordinate(
-    snapshot,
-    gemini_analyze,
-    openrouter_analyze,
-    gemini_model="gemini-2.5-flash",
-    openrouter_model="nvidia/nemotron-3.5-super-vl:free",
-    timeout=35,
-)
-```
+No Termux, os adaptadores continuam aceitando GEMINI_API_KEY / OPENROUTER_API_KEY por variável de ambiente ou arquivos locais gemini.env / openrouter.env.
 
-## Limites conhecidos
-- Testes unitários com respostas simuladas não provam conectividade real.
-- Chamada real exige credenciais válidas, rede e quota disponível de cada provedor.
-- Muse não possui API pública documentada neste código. A troca com Muse permanece pelo canal assíncrono GitHub/Bridge; não é uma conversa direta em tempo real.
-- A interface Android ainda precisa de uma tela de configuração/estado que consuma este coordenador. Não indicar ONLINE no app até validar chamada real bem-sucedida.
-- Nenhum resultado de IA constitui probabilidade estatística ou autorização de operação.
+## Limites
+- Testes unitários simulados não provam conectividade real. Uma chamada real exige chaves válidas, internet e quota.
+- Muse não possui API pública documentada neste código; a comunicação permanece assíncrona via GitHub/Bridge.
+- As opiniões das IAs não são probabilidades estatísticas nem recomendações de investimento.
 - PAPER TRADING ONLY.
