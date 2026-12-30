@@ -1,4 +1,5 @@
 import json, os, ssl, threading, time, urllib.parse, urllib.request
+from decimal import Decimal, InvalidOperation
 from datetime import datetime, timezone
 
 import certifi
@@ -24,6 +25,16 @@ def get_json(path, params=None):
     )
     with urllib.request.urlopen(req, timeout=15, context=TLS_CONTEXT) as response:
         return json.loads(response.read().decode("utf-8"))
+def format_price(value):
+    """Preço decimal legível, sem notação científica e sem zeros finais."""
+    try:
+        rendered = format(Decimal(str(value)), 'f')
+        if '.' in rendered:
+            rendered = rendered.rstrip('0').rstrip('.')
+        return rendered or '0'
+    except (InvalidOperation, ValueError, TypeError):
+        return str(value)
+
 def ema(values, period):
     alpha = 2.0 / (period + 1)
     out = []
@@ -256,15 +267,15 @@ class UltronEngine:
         equity = self.cash + (self.position["qty"]*pprice if self.position else 0)
         lines = ["PAR             PREÇO              24H       SINAL"]
         for sym, price, change, tag in results:
-            lines.append(f"{sym:12} {price:.8g}  {change:+.2f}%  {tag}")
+            lines.append(f"{sym:12} {format_price(price):>16}  {change:+.2f}%  {tag}")
         if self.position:
             lines.append("")
-            lines.append(f"PEPE entrada: {self.position['entry']:.8g}")
-            lines.append(f"Stop: {self.position['stop']:.8g}")
-            lines.append(f"Alvo: {self.position['target']:.8g}")
+            lines.append(f"PEPE entrada: {format_price(self.position['entry'])}")
+            lines.append(f"Stop: {format_price(self.position['stop'])}")
+            lines.append(f"Alvo: {format_price(self.position['target'])}")
         return {
             "cash": self.cash, "equity": equity,
-            "pepe_price": f"{pprice:.8g} USDT",
+            "pepe_price": f"{format_price(pprice)} USDT",
             "pepe_signal": pepe[1]["score"].__str__()+"/6" if pepe else "Sem dados",
             "scanner": "\n".join(lines),
             "status": trade_status + " • " + datetime.now().strftime("%H:%M:%S")

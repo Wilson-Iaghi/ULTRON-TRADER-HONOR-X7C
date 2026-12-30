@@ -2,22 +2,46 @@
 from concurrent.futures import ThreadPoolExecutor, wait
 from ultron.gemini_specialist import FIELDS, opinion as specialist_opinion
 
-def _provider_payload(provider, snapshot):
-    raw = provider(snapshot)
-    if not isinstance(raw, dict):
-        return raw
-    if not FIELDS.issubset(raw):
-        return raw
-    return {field: raw[field] for field in FIELDS}
-
 def _call(name, provider, snapshot, model):
-    result = specialist_opinion(
-        lambda data: _provider_payload(provider, data), snapshot, model)
-    result["provider"] = name
-    result["status"] = ("RESPOSTA_VALIDADA" if result.get("data_quality") == "OK"
-                        else "ABSTENCAO_OU_FALHA")
-    return result
+    import time
+    from ultron.gemini_specialist import validate
 
+    started = time.monotonic()
+    try:
+        raw = provider(snapshot)
+        result = validate(raw)
+        if result is None:
+            diagnostic = (
+                raw.get("error_stage") or raw.get("error_type")
+                if isinstance(raw, dict) else "resposta_fora_do_schema"
+            )
+            result = {
+                "decision": "AGUARDAR", "confidence": 0.0,
+                "rationale": "Resposta inválida ou insuficiente",
+                "supporting_factors": [], "risks": ["resposta_invalida"],
+                "invalidation_conditions": [], "data_quality": "INSUFFICIENT",
+            }
+        else:
+            diagnostic = None
+    except Exception as exc:
+        diagnostic = type(exc).__name__
+        result = {
+            "decision": "AGUARDAR", "confidence": 0.0,
+            "rationale": "Falha ao consultar provedor",
+            "supporting_factors": [], "risks": ["falha_provedor"],
+            "invalidation_conditions": [], "data_quality": "INSUFFICIENT",
+        }
+    result = dict(result)
+    result.update({
+        "provider": name, "model_id": model,
+        "latency_ms": round((time.monotonic() - started) * 1000),
+        "paper_only": True,
+        "status": "RESPOSTA_VALIDADA" if result.get("data_quality") == "OK"
+                  else "ABSTENCAO_OU_FALHA",
+    })
+    if diagnostic:
+        result["diagnostic"] = str(diagnostic)[:100]
+    return result
 def coordinate(snapshot, gemini_provider, openrouter_provider,
                gemini_model="gemini", openrouter_model="openrouter",
                timeout=40):

@@ -367,21 +367,23 @@ class RootUI(BoxLayout):
                 ai = coordinate(
                     ai_snapshot, gemini_analyze, openrouter_analyze, timeout=35
                 )
+                def provider_line(label, result):
+                    line = (
+                        label + ": "
+                        + result.get("status", "ABSTENCAO")
+                        + " / " + result.get("decision", "AGUARDAR")
+                        + " (" + str(result.get("latency_ms", 0)) + " ms)"
+                    )
+                    diagnostic = result.get("diagnostic") or result.get("error_stage")
+                    if diagnostic:
+                        line += " | " + str(diagnostic)[:100]
+                    return line
+
                 snapshot["ai_status"] = (
-                    "Gemini: "
-                    + ai["gemini"].get("status", "ABSTENCAO")
-                    + " / "
-                    + ai["gemini"].get("decision", "AGUARDAR")
-                    + " ("
-                    + str(ai["gemini"].get("latency_ms", 0))
-                    + " ms)\nOpenRouter: "
-                    + ai["openrouter"].get("status", "ABSTENCAO")
-                    + " / "
-                    + ai["openrouter"].get("decision", "AGUARDAR")
-                    + " ("
-                    + str(ai["openrouter"].get("latency_ms", 0))
-                    + " ms)\nConsenso: "
-                    + ai["consensus"]
+                    provider_line("Gemini", ai["gemini"])
+                    + "\\n"
+                    + provider_line("OpenRouter", ai["openrouter"])
+                    + "\\nConsenso: " + ai["consensus"]
                 )
                 Clock.schedule_once(lambda dt, s=snapshot: self._update_ui(s))
             except Exception as exc:
