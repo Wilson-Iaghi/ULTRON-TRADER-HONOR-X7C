@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 import certifi
 
+from ultron.portfolio import PaperPortfolio
 from ultron.risk_manager import size_position
 from ultron.sentinel import check as sentinel_check
 from ultron.veto_gate import decide as veto_decide
@@ -90,23 +91,52 @@ def indicators(klines):
 class UltronEngine:
     paper_only = PAPER_ONLY
 
-    def __init__(self, sentinel_fn=None, risk_fn=None):
+    def __init__(self, sentinel_fn=None, risk_fn=None, portfolio=None,
+                 portfolio_path=None):
         # Injetáveis para teste; padrão é a camada de segurança real.
         self._sentinel_fn = sentinel_fn or sentinel_check
         self._risk_fn = risk_fn or size_position
         self._lock = threading.RLock()
-        self.last_decision = None
-        self.initial = 50.0
-        self.cash = 50.0
-        self.position = None
-        self.last_pepe_candle = None
+        # Fase 2: estado persistente restaurado na inicialização.
+        # Sem caminho = memória (comportamento anterior nos testes).
+        self.portfolio = portfolio or PaperPortfolio(path=portfolio_path)
+        self.initial = self.portfolio.state["initial_cash"]
+        self.last_pepe_candle = self.portfolio.last_candle_id
         self.symbols_limit = 20
         self.min_volume = 5_000_000
         self.fee = 0.001
         self.slippage = 0.0005
         self.risk = 0.005
-        self.day_start = 50.0
-        self.day = datetime.now(timezone.utc).date().isoformat()
+        hoje = datetime.now(timezone.utc).date().isoformat()
+        if self.portfolio.day != hoje:
+            self.portfolio.roll_day(hoje, self.portfolio.equity())
+
+    # Estado vive no Paper Portfolio; propriedades mantêm a API antiga.
+    @property
+    def cash(self):
+        return self.portfolio.cash
+
+    @cash.setter
+    def cash(self, value):
+        def fn(s):
+            s["cash"] = float(value)
+        self.portfolio._mutate(fn)
+
+    @property
+    def position(self):
+        return self.portfolio.position
+
+    @property
+    def day_start(self):
+        return self.portfolio.day_start
+
+    @property
+    def day(self):
+        return self.portfolio.day
+
+    @property
+    def last_decision(self):
+        return self.portfolio.last_decision
 
     def get_symbols(self):
         info = get_json("/api/v3/exchangeInfo")
@@ -145,6 +175,7 @@ class UltronEngine:
         if self.last_pepe_candle == candle_id:
             return
         self.last_pepe_candle = candle_id
+        self.portfolio.set_last_candle(candle_id)
         if self.position:
             p = self.position
             exit_price = None
@@ -154,10 +185,9 @@ class UltronEngine:
             elif float(row[2]) >= p["target"]:
                 exit_price, reason = p["target"], "TARGET"
             if exit_price is not None:
-                fill = exit_price * (1-self.slippage)
-                proceeds = p["qty"] * fill
-                self.cash += proceeds * (1-self.fee)
-                self.position = None
+                self.portfolio.close_position(
+                    exit_price, reason, fee=self.fee,
+                    slippage=self.slippage)
                 return "Posição fechada: " + reason
         if not self.position and sig.get("buy") is True:
             return self._try_entry(sig)
@@ -196,16 +226,13 @@ class UltronEngine:
             lambda: self._sentinel_fn(sig, self.cash,
                                       day_start_equity=self.day_start),
             risk_control)
-        self.last_decision = decision
+        self.portfolio.record_decision(decision)
         if not decision["entrada_simulada"]:
             who = decision.get("responsavel", "veto")
             label = "Sentinel" if who == "sentinel" else "Risk"
             return f"Bloqueado pelo {label} (paper trading)"
-        self.cash -= sizing["entry_cost"]
-        self.position = {"entry": sizing["entry_fill"],
-                         "qty": sizing["quantity"],
-                         "stop": sizing["stop_price"],
-                         "target": sizing["target_price"]}
+        self.portfolio.open_position(
+            "PEPEUSDT", sizing, candle_id=self.last_pepe_candle)
         return "Compra PEPE simulada"
 
     def scan_once(self):

@@ -103,7 +103,12 @@ class RootUI(BoxLayout):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.engine = UltronEngine()
+        # Fase 2: ledger simulado persistente no diretório do app.
+        import os
+        from kivy.app import App as _App
+        base = _App.get_running_app().user_data_dir
+        self.engine = UltronEngine(
+            portfolio_path=os.path.join(base, "paper_portfolio.json"))
         self.worker = None
 
     def start_bot(self):
