@@ -1,7 +1,5 @@
-import json, os, ssl, threading, time, urllib.parse, urllib.request
+import os, threading, time
 from datetime import datetime, timezone
-
-import certifi
 
 from ultron.opportunities import OpportunityBook, format_opportunities
 from ultron.portfolio import PaperPortfolio
@@ -12,23 +10,15 @@ from ultron.risk_manager import size_position
 from ultron.sentinel import DEFAULT_DAILY_LOSS_LIMIT
 from ultron.sentinel import check as sentinel_check
 from ultron.veto_gate import decide as veto_decide
+from ultron.market_network import MarketNetworkError, get_json
 
 # Trava no núcleo, não só na interface: este motor nunca envia ordem real.
 PAPER_ONLY = True
 
-BASE = "https://api.binance.com"
-# O Android pode não expor um bundle de CAs ao Python. Use o bundle
-# atualizado do certifi, mantendo a validação TLS habilitada.
-TLS_CONTEXT = ssl.create_default_context(cafile=certifi.where())
-
-def get_json(path, params=None):
-    query = urllib.parse.urlencode(params or {})
-    req = urllib.request.Request(
-        BASE + path + ("?" + query if query else ""),
-        headers={"User-Agent": "ULTRON-TRADER-Android/1.0"}
-    )
-    with urllib.request.urlopen(req, timeout=15, context=TLS_CONTEXT) as response:
-        return json.loads(response.read().decode("utf-8"))
+# Rede pública Binance fica em ultron/market_network.py: hosts
+# oficiais, fallback só p/ transporte, 429/418 sem girar de host.
+BASE = "https://data-api.binance.vision"
+STALE_AFTER_SECONDS = 90
 def ema(values, period):
     alpha = 2.0 / (period + 1)
     out = []
@@ -130,6 +120,10 @@ class UltronEngine:
         self.ab.roll_day(hoje)
         self.opportunities = OpportunityBook(path=opportunities_path)
         self._prices = {}
+        self._exchange_info = None
+        self._exchange_info_at = 0.0
+        self.last_market_success_at = None  # epoch da última coleta válida
+        self.last_network_error = None
 
     # Estado vive no Paper Portfolio; propriedades mantêm a API antiga.
     @property
@@ -178,6 +172,12 @@ class UltronEngine:
         positions = {n: summary[n]["positions"] for n in summary}
         total_pos = sum(len(v) for v in positions.values())
         symbols = sorted({sym for v in positions.values() for sym in v})
+        exposure = sum(
+            p["qty"] * prices[sym] if sym in prices else p["entry_cost"]
+            for v in positions.values() for sym, p in v.items())
+        shown = ", ".join(s.replace("USDT", "") for s in symbols[:2])
+        if len(symbols) > 2:
+            shown += f" +{len(symbols) - 2} outras"
         return {
             "paper_only": PAPER_ONLY,
             "cash": cash,
@@ -194,7 +194,11 @@ class UltronEngine:
                           "count": total_pos} if total_pos else None),
             "position_text": (
                 f"A {len(positions['A'])}/10  •  B {len(positions['B'])}/10"
-                + (f"\n{', '.join(symbols)}" if symbols else "")),
+                + (f"\n{shown}" if shown else "")),
+            "exposure": exposure,
+            "exposure_pct": exposure / equity * 100 if equity else 0.0,
+            "cash_pct": cash / equity * 100 if equity else 0.0,
+            "network": self.network_status(),
             "ab": summary,
             "updated_at": updated_at,
             "risk": {
@@ -207,6 +211,28 @@ class UltronEngine:
                 "fee": self.fee,
                 "slippage": self.slippage,
             },
+        }
+
+    def data_age_seconds(self, now=None):
+        if self.last_market_success_at is None:
+            return None
+        return max(0.0, (now or time.time()) - self.last_market_success_at)
+
+    def data_is_fresh(self, now=None):
+        age = self.data_age_seconds(now)
+        return age is not None and age <= STALE_AFTER_SECONDS
+
+    def network_status(self, now=None):
+        age = self.data_age_seconds(now)
+        return {
+            "last_success_at": self.last_market_success_at,
+            "age_seconds": age,
+            "fresh": self.data_is_fresh(now),
+            "stale_after_seconds": STALE_AFTER_SECONDS,
+            "last_error": (self.last_network_error.sanitized()
+                           if self.last_network_error else None),
+            "error_category": (self.last_network_error.category
+                               if self.last_network_error else None),
         }
 
     def history_snapshot(self):
@@ -250,9 +276,23 @@ class UltronEngine:
         Sem limite fixo de quantidade: elegíveis são ordenados por
         volume e analisados em lotes rotativos por ciclo.
         """
-        info = info if info is not None else get_json("/api/v3/exchangeInfo")
+        if info is None:
+            # exchangeInfo muda pouco: cache 30 min reduz peso de rede.
+            if (self._exchange_info is not None
+                    and time.time() - self._exchange_info_at < 1800):
+                info = self._exchange_info
+            else:
+                try:
+                    info = get_json("/api/v3/exchangeInfo", sleep=time.sleep)
+                except MarketNetworkError:
+                    if self._exchange_info is None:
+                        raise
+                    info = self._exchange_info
+                else:
+                    self._exchange_info = info
+                    self._exchange_info_at = time.time()
         tickers = tickers if tickers is not None else get_json(
-            "/api/v3/ticker/24hr")
+            "/api/v3/ticker/24hr", sleep=time.sleep)
         ticker_map = {t["symbol"]: t for t in tickers}
         excluded = {"USDC", "FDUSD", "TUSD", "USDP", "DAI", "USDE",
                     "BUSD", "USTC"}
@@ -548,18 +588,33 @@ class UltronEngine:
         return f"{name} bloqueado {symbol}: {outcome}"
 
     def scan_once(self):
-        discovery = self.discover_symbols()
+        started = time.time()
+        try:
+            discovery = self.discover_symbols()
+        except MarketNetworkError as exc:
+            self.last_network_error = exc
+            raise
         eligible = discovery["eligible"]
         batch = self._next_batch(eligible)
         self._signals = {}
         results = []
         pepe = None
+        failures = []
         for entry in batch:
             symbol, change = entry["symbol"], entry["change"]
-            klines = get_json("/api/v3/klines", {
-                "symbol": symbol, "interval": "5m", "limit": 100
-            })
-            sig = indicators(klines)
+            try:
+                klines = get_json("/api/v3/klines", {
+                    "symbol": symbol, "interval": "5m", "limit": 100
+                }, sleep=time.sleep)
+                sig = indicators(klines)
+            except MarketNetworkError as exc:
+                failures.append(exc)
+                if exc.category in ("rate_limit", "ip_bloqueado"):
+                    self.last_network_error = exc
+                    raise
+                continue  # símbolo sem dado fresco: sem entrada/saída dele
+            except (ValueError, KeyError, IndexError, TypeError):
+                continue
             sig.update({"change_24h": change,
                         "volume_24h": entry["volume"],
                         "spread_pct": entry["spread_pct"]})
@@ -575,10 +630,32 @@ class UltronEngine:
                         f"volume 24h US$ {entry['volume']/1e6:.1f}M, "
                         f"spread {entry['spread_pct'] if entry['spread_pct'] is not None else -1:.3f}%"))
             time.sleep(0.12)
+        if batch and not results:
+            exc = failures[0] if failures else MarketNetworkError(
+                "resposta_invalida", "nenhum candle válido no lote")
+            self.last_network_error = exc
+            raise exc
         # Preços de todos os elegíveis p/ marcar posições fora do lote.
         self._prices = {e["symbol"]: e["price"] for e in eligible}
         self._prices.update({sym: price for sym, price, _c, _t in results})
-        trade_status = self._paper_multi(results, pepe) or "Scanner atualizado"
+        # Coleta válida agora: só então entradas podem ser avaliadas.
+        # Se a coleta demorou além do limite, dado já nasce vencido e
+        # nenhuma entrada abre neste ciclo (saídas com candle fresco
+        # do próprio símbolo continuam permitidas em _paper_multi
+        # apenas quando entries_enabled é desligado aqui).
+        self.last_market_success_at = started
+        self.last_network_error = failures[0] if failures else None
+        entries_were_enabled = self.entries_enabled
+        if not self.data_is_fresh():
+            self.entries_enabled = False
+        try:
+            trade_status = self._paper_multi(results, pepe) or "Scanner atualizado"
+        finally:
+            self.entries_enabled = entries_were_enabled
+        if failures:
+            trade_status += (
+                f" • {len(failures)} símbolo(s) sem dado fresco "
+                "neste ciclo, sem entrada neles")
         pprice = pepe[1]["price"] if pepe else self._prices.get("PEPEUSDT", 0)
         updated_at = datetime.now().strftime("%H:%M:%S")
         dash = self.dashboard_snapshot(
@@ -614,5 +691,9 @@ class UltronEngine:
                 self.opportunities.snapshot()),
             "prices": dict(self._prices),
             "universe": universe,
+            "network": self.network_status(),
+            "exposure": dash["exposure"],
+            "exposure_pct": dash["exposure_pct"],
+            "cash_pct": dash["cash_pct"],
             "status": trade_status + " • " + updated_at
         }

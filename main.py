@@ -26,6 +26,7 @@ from ultron.money_manager import format_money_manager
 from ultron.session_state import (
     format_history, load_session, migrate_legacy, save_session)
 from ultron.layout_text import normalize_display_text, responsive_metrics
+from ultron.market_network import MarketNetworkError, backoff_seconds
 
 
 # Dashboard roxo Iaghi (modelo do app Java), dados reais do motor.
@@ -809,7 +810,12 @@ class RootUI(BoxLayout):
                 f"entradas  •  Varredura: {risk['scan_seconds']} segundos\n"
                 f"Taxa estimada: {risk['fee'] * 100:.2f}%/lado  •  "
                 f"Slippage estimado: {risk['slippage'] * 100:.2f}%/lado  •  "
-                "Sentinel e Risk podem vetar qualquer entrada simulada."
+                "Sentinel e Risk podem vetar qualquer entrada simulada.\n"
+                f"Exposição atual A+B: {dash.get('exposure_pct', 0):.1f}% "
+                f"do patrimônio; caixa livre {dash.get('cash_pct', 0):.1f}%. "
+                "Com stop apertado, o teto de valor de 20% pode igualar "
+                "o tamanho de A e B; a diferença de risco aparece quando "
+                "o stop é mais largo."
             )
 
     def _on_window_size(self, _window, size):
@@ -972,9 +978,12 @@ class RootUI(BoxLayout):
         self.start_bot()
 
     def _loop(self, generation):
+        failures = 0
         while self.running and generation == self._generation:
+            wait = 30
             try:
                 snapshot = self.engine.scan_once()
+                failures = 0
                 ai_snapshot = {
                     "symbol": "PEPEUSDT",
                     "price": snapshot.get("pepe_price"),
@@ -1004,30 +1013,46 @@ class RootUI(BoxLayout):
                 if generation == self._generation:
                     Clock.schedule_once(lambda dt, s=snapshot: self._update_ui(s))
             except Exception as exc:
-                detail = str(exc).replace("\n", " ").replace("\r", " ").strip()
-                detail = detail[:120] if detail else "sem detalhes"
-                friendly = (
-                    "Sem conexão com os dados de mercado. Verifique a "
-                    "internet do celular e toque em TENTAR NOVAMENTE. "
-                    "Nenhuma operação simulada é aberta sem dados."
-                )
-                technical = (
-                    "Detalhe técnico: " + type(exc).__name__ + ": " + detail
-                )
+                failures += 1
+                if isinstance(exc, MarketNetworkError):
+                    friendly = exc.user_message()
+                    technical = "Detalhe técnico: " + exc.sanitized()
+                    wait = backoff_seconds(failures, exc.retry_after)
+                else:
+                    detail = str(exc).replace("\n", " ").replace("\r", " ").strip()
+                    friendly = (
+                        "Falha ao coletar dados de mercado. Nenhuma "
+                        "operação simulada é aberta sem dado fresco.")
+                    technical = (
+                        "Detalhe técnico: " + type(exc).__name__ + ": "
+                        + (detail[:120] if detail else "sem detalhes"))
+                    wait = backoff_seconds(failures)
+                friendly += (
+                    " Última atualização válida: " + self.updated_at
+                    + ". Posições, saldos e histórico preservados; "
+                    "entradas bloqueadas até reconectar.")
                 if generation == self._generation:
                     Clock.schedule_once(
-                        lambda dt, f=friendly, t=technical:
-                        self._show_network_error(f, t)
+                        lambda dt, f=friendly, t=technical, w=wait:
+                        self._show_network_error(f, t, w)
                     )
-            for _ in range(30):
-                if not self.running or generation != self._generation:
-                    break
+            # Backoff controlado: 30/60/120/240 até 300s + jitter,
+            # ou Retry-After da Binance quando maior. TENTAR
+            # NOVAMENTE continua disponível para o usuário.
+            waited = 0.0
+            while waited < wait and self.running \
+                    and generation == self._generation:
                 time.sleep(1)
+                waited += 1
 
-    def _show_network_error(self, friendly, technical):
+    def _show_network_error(self, friendly, technical, wait=30):
         self.error_text = friendly
         self.error_detail = technical
-        self.state_badge = "• Falha de rede — tentando de novo em até 30s"
+        mins = wait / 60
+        when = (f"em até {wait:.0f}s" if wait < 90
+                else f"em até {mins:.1f} min")
+        self.state_badge = (
+            "• Dado desatualizado — reconectando automaticamente " + when)
         self.badge_color = [1, 0.55, 0.45, 1]
         self.status = friendly
 

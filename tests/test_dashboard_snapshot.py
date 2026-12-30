@@ -55,7 +55,7 @@ class DashboardSnapshotTests(unittest.TestCase):
                                snap["ab"]["A"]["equity"]
                                + snap["ab"]["B"]["equity"])
         self.assertIn("B 1/10", snap["position_text"])
-        self.assertIn("PUMPUSDT", snap["position_text"])
+        self.assertIn("PUMP", snap["position_text"])  # resumo compacto
 
     def test_export_diary_grava_json_e_csv(self):
         eng = UltronEngine(portfolio=PaperPortfolio())
