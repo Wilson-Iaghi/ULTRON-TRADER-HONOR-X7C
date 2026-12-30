@@ -42,20 +42,20 @@ KV = """
         height: "90dp"
         spacing: "8dp"
         Label:
-            text: "PATRIMÔNIO\\n" + root.equity
+            text: "PATRIMÔNIO\n" + root.equity
             color: (1,1,1,1)
             font_size: "16sp"
             bold: True
         Label:
-            text: "SALDO\\n" + root.cash
+            text: "SALDO\n" + root.cash
             color: (1,1,1,1)
             font_size: "16sp"
         Label:
-            text: "PEPE/USDT\\n" + root.pepe_price
+            text: "PEPE/USDT\n" + root.pepe_price
             color: (0.3,0.9,0.6,1)
             font_size: "15sp"
         Label:
-            text: "SINAL PEPE\\n" + root.pepe_signal
+            text: "SINAL PEPE\n" + root.pepe_signal
             color: (1,1,1,1)
             font_size: "15sp"
     BoxLayout:
@@ -141,7 +141,7 @@ class RootUI(BoxLayout):
     pepe_signal = StringProperty("Aguardando")
     scanner_text = StringProperty("Toque em INICIAR para analisar os mercados.")
     status = StringProperty("Paper Trading ativo. Nenhuma ordem real será enviada.")
-    ai_status = StringProperty("Gemini: NÃO CONFIGURADO  •  OpenRouter: NÃO CONFIGURADO\\nConsenso: AGUARDAR")
+    ai_status = StringProperty("Gemini: NÃO CONFIGURADO  •  OpenRouter: NÃO CONFIGURADO\nConsenso: AGUARDAR")
     running = BooleanProperty(False)
 
     def __init__(self, **kwargs):
@@ -200,10 +200,10 @@ class RootUI(BoxLayout):
                 snapshot["ai_status"] = (
                     "Gemini: " + ai["gemini"].get("status", "ABSTENCAO")
                     + " / " + ai["gemini"].get("decision", "AGUARDAR")
-                    + " (" + str(ai["gemini"].get("latency_ms", 0)) + " ms)\\n"
+                    + " (" + str(ai["gemini"].get("latency_ms", 0)) + " ms)\n"
                     + "OpenRouter: " + ai["openrouter"].get("status", "ABSTENCAO")
                     + " / " + ai["openrouter"].get("decision", "AGUARDAR")
-                    + " (" + str(ai["openrouter"].get("latency_ms", 0)) + " ms)\\n"
+                    + " (" + str(ai["openrouter"].get("latency_ms", 0)) + " ms)\n"
                     + "Consenso: " + ai["consensus"]
                 )
                 Clock.schedule_once(lambda dt, s=snapshot: self._update_ui(s))
@@ -230,7 +230,7 @@ class RootUI(BoxLayout):
         self.pepe_signal = s["pepe_signal"]
         self.scanner_text = s["scanner"]
         self.status = s["status"]
-        self.ai_status = s.get("ai_status", "Gemini: AGUARDAR  •  OpenRouter: AGUARDAR\\nConsenso: AGUARDAR")
+        self.ai_status = s.get("ai_status", "Gemini: AGUARDAR  •  OpenRouter: AGUARDAR\nConsenso: AGUARDAR")
 
 class UltronAndroidApp(App):
     def build(self):
