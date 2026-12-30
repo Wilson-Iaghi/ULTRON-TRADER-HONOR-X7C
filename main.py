@@ -20,6 +20,7 @@ from ultron.ai_coordinator import coordinate
 from ultron.gemini_client import analyze as gemini_analyze
 from ultron.openrouter_client import analyze as openrouter_analyze
 from ultron.credentials import save_credentials, masked_status
+from ultron.ab_trading import format_ab
 from ultron.session_state import (
     format_history, load_session, migrate_legacy, save_session)
 from ultron.layout_text import normalize_display_text, responsive_metrics
@@ -408,7 +409,7 @@ KV = """
 
             SectionTitle:
                 id: sec_historico
-                text: "HISTÓRICO DE ENTRADAS  •  SIMULAÇÃO"
+                text: "CAIXA DE ENTRADAS A/B  •  SIMULAÇÃO"
 
             BoxLayout:
                 orientation: "vertical"
@@ -598,7 +599,8 @@ class RootUI(BoxLayout):
         os.makedirs(self.config_dir, mode=0o700, exist_ok=True)
         os.environ["ULTRON_CONFIG_DIR"] = self.config_dir
         self.engine = UltronEngine(
-            portfolio_path=os.path.join(base, "paper_portfolio.json")
+            portfolio_path=os.path.join(base, "paper_portfolio.json"),
+            ab_path=os.path.join(base, "ab_portfolios.json"),
         )
         self.worker = None
         self._generation = 0
@@ -655,10 +657,10 @@ class RootUI(BoxLayout):
                 + type(exc).__name__ + "). Saldo, posição e histórico "
                 "continuam no diário persistente.")
 
-    def _refresh_history(self):
-        snap = self.engine.history_snapshot()
-        self.history_text = normalize_display_text(format_history(
-            snap["trades"], snap["position"], snap["audit"]))
+    def _refresh_history(self, prices=None, universe="", ranking=""):
+        self.history_text = normalize_display_text(format_ab(
+            self.engine.ab_summary(), prices=prices or {},
+            universe=universe, ranking=ranking))
 
     def persist_all(self):
         """Pausa/fechamento: chaves pendentes, sessão e diário."""
@@ -945,7 +947,12 @@ class RootUI(BoxLayout):
     def _update_ui(self, snapshot):
         self._apply_dashboard(snapshot)
         self._scanner_raw = snapshot.get("scanner", "")
-        self._refresh_history()
+        ranking = ", ".join(
+            line.split()[0] for line in
+            snapshot.get("scanner", "").splitlines()[1:6] if line.split())
+        self._refresh_history(prices=snapshot.get("prices"),
+                              universe=snapshot.get("universe", ""),
+                              ranking=ranking)
         self.pepe_price = snapshot["pepe_price"]
         self.pepe_signal = snapshot["pepe_signal"]
         self.scanner_text = self._format_scanner(snapshot["scanner"])

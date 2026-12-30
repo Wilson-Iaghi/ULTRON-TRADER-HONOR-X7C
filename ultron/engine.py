@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import certifi
 
 from ultron.portfolio import PaperPortfolio
+from ultron.ab_trading import ABPortfolios, WALLETS, scaled_risk_fraction
 from ultron.risk_manager import size_position
 from ultron.sentinel import DEFAULT_DAILY_LOSS_LIMIT
 from ultron.sentinel import check as sentinel_check
@@ -93,7 +94,7 @@ class UltronEngine:
     paper_only = PAPER_ONLY
 
     def __init__(self, sentinel_fn=None, risk_fn=None, portfolio=None,
-                 portfolio_path=None):
+                 portfolio_path=None, ab_path=None, ab=None):
         # Injetáveis para teste; padrão é a camada de segurança real.
         self._sentinel_fn = sentinel_fn or sentinel_check
         self._risk_fn = risk_fn or size_position
@@ -111,6 +112,13 @@ class UltronEngine:
         hoje = datetime.now(timezone.utc).date().isoformat()
         if self.portfolio.day != hoje:
             self.portfolio.roll_day(hoje, self.portfolio.equity())
+        # Carteiras A/B multi-asset; legado PEPE migra para A.
+        legacy = None
+        if ab is None and ab_path and not os.path.exists(ab_path):
+            legacy = self.portfolio.state
+        self.ab = ab or ABPortfolios(path=ab_path, legacy=legacy)
+        self.ab.roll_day(hoje)
+        self._prices = {}
 
     # Estado vive no Paper Portfolio; propriedades mantêm a API antiga.
     @property
@@ -200,6 +208,10 @@ class UltronEngine:
 
     def flush(self):
         self.portfolio.flush()
+        self.ab.flush()
+
+    def ab_summary(self):
+        return self.ab.summary(self._prices)
 
     def export_diary(self, directory):
         """Grava o diário da simulação em JSON e CSV no diretório dado.
@@ -336,7 +348,109 @@ class UltronEngine:
             "PEPEUSDT", sizing, candle_id=self.last_pepe_candle)
         return "Compra PEPE simulada"
 
+    def _paper_multi(self, results, pepe):
+        events = []
+        # Saídas primeiro, por símbolo, nas duas carteiras.
+        for name in ("A", "B"):
+            for symbol in list(self.ab.wallet(name)["positions"]):
+                row_sig = self._signals.get(symbol)
+                if not row_sig:
+                    continue
+                row, sig, _change = row_sig
+                pos = self.ab.wallet(name)["positions"][symbol]
+                if float(row[3]) <= pos["stop"]:
+                    self.ab.close_position(name, symbol, pos["stop"],
+                                           "STOP", fee=self.fee,
+                                           slippage=self.slippage)
+                    events.append(f"{name} fechou {symbol} STOP")
+                elif float(row[2]) >= pos["target"]:
+                    self.ab.close_position(name, symbol, pos["target"],
+                                           "TARGET", fee=self.fee,
+                                           slippage=self.slippage)
+                    events.append(f"{name} fechou {symbol} TARGET")
+        # Entradas: ranking por score e variação, mesmo sinal A/B.
+        candidates = [
+            (sym, row, sig, change)
+            for sym, (row, sig, change) in self._signals.items()
+            if sig.get("buy") is True
+        ]
+        candidates.sort(key=lambda x: (x[2]["score"], x[3]), reverse=True)
+        for symbol, row, sig, change in candidates:
+            for name in ("A", "B"):
+                outcome = self._try_entry_ab(name, symbol, row, sig)
+                if outcome:
+                    events.append(outcome)
+        return " • ".join(events) if events else "Scanner atualizado"
+
+    def _try_entry_ab(self, name, symbol, row, sig):
+        wallet = self.ab.wallet(name)
+        if symbol in wallet["positions"]:
+            return None
+        if wallet["last_candles"].get(symbol) == row[0]:
+            return None
+        equity = self.ab.equity(name, self._prices)
+        block = self.ab.entry_block_reason(name, symbol, equity)
+        if block:
+            self.ab.record_block(name, symbol, block)
+            return f"{name} bloqueado {symbol}: {block}"
+        risk_fraction = scaled_risk_fraction(name, sig.get("score"))
+        sizing = {}
+        cash = wallet["cash"]
+
+        def risk_control():
+            try:
+                sizing.update(self._risk_fn(
+                    equity, sig.get("price"), sig.get("atr"),
+                    risk_fraction=risk_fraction, fee=self.fee,
+                    slippage=self.slippage))
+            except Exception as exc:
+                return {"liberado": False,
+                        "motivo": f"erro:{type(exc).__name__}"[:120],
+                        "paper_only": PAPER_ONLY}
+            import math as _math
+            def _pos(key):
+                v = sizing.get(key)
+                return (isinstance(v, (int, float))
+                        and not isinstance(v, bool)
+                        and _math.isfinite(v) and v > 0)
+            ok = (sizing.get("paper_only") is True
+                  and sizing.get("within_risk_limit") is True
+                  and sizing.get("affordability_ok") is True
+                  and all(_pos(k) for k in (
+                      "quantity", "entry_fill", "stop_price",
+                      "target_price", "entry_cost", "risk_budget"))
+                  and sizing["stop_price"] < sizing["entry_fill"]
+                  < sizing["target_price"]
+                  and sizing["estimated_loss_at_stop"]
+                  <= sizing["risk_budget"] + 1e-9
+                  and sizing["risk_budget"]
+                  <= equity * WALLETS[name]["risk"] + 1e-9
+                  and sizing["entry_cost"] <= cash + 1e-9)
+            return {"liberado": ok,
+                    "motivo": "ok" if ok else "fora_dos_limites",
+                    "paper_only": PAPER_ONLY}
+
+        decision = veto_decide(
+            {"engine_signal": True},
+            lambda: self._sentinel_fn(
+                sig, equity, day_start_equity=wallet["day_start"]),
+            risk_control,
+            context={"symbol": symbol, "candle_id": row[0],
+                     "wallet": name, "price": sig.get("price")})
+        if not decision["entrada_simulada"]:
+            who = decision.get("responsavel", "veto")
+            self.ab.record_block(name, symbol, "veto_" + str(who))
+            return f"{name} veto {symbol}: {who}"
+        pos, outcome = self.ab.open_position(
+            name, symbol, sizing, score=sig.get("score"),
+            candle_id=row[0],
+            reason=f"sinal {sig.get('score')}/6")
+        if pos:
+            return f"{name} compra simulada {symbol}"
+        return f"{name} bloqueado {symbol}: {outcome}"
+
     def scan_once(self):
+        self._signals = {}
         symbols = self.get_symbols()
         results = []
         pepe = None
@@ -347,13 +461,14 @@ class UltronEngine:
             sig = indicators(klines)
             tag = "COMPRA" if sig["buy"] else f'{sig["score"]}/6'
             results.append((symbol, sig["price"], change, tag))
+            self._signals[symbol] = (klines[-2], sig, change)
             if symbol == "PEPEUSDT":
                 pepe = (klines[-2], sig)
             time.sleep(0.12)
         trade_status = "Scanner atualizado"
-        if pepe:
-            trade_status = self._paper_pepe(pepe[0], pepe[1]) \
-                or "Scanner atualizado"
+        # Multi-asset A/B: mesmo sinal para as duas carteiras.
+        self._prices = {sym: price for sym, price, _c, _t in results}
+        trade_status = self._paper_multi(results, pepe) or trade_status
         pprice = pepe[1]["price"] if pepe else 0
         updated_at = datetime.now().strftime("%H:%M:%S")
         dash = self.dashboard_snapshot(
@@ -378,5 +493,10 @@ class UltronEngine:
             "pepe_price": f"{pprice:.8g} USDT" if pepe else "Sem dados",
             "pepe_signal": pepe[1]["score"].__str__()+"/6" if pepe else "Sem dados",
             "scanner": "\n".join(lines),
+            "ab": self.ab_summary(),
+            "prices": dict(self._prices),
+            "universe": (f"{len(results)} pares Spot USDT elegíveis "
+                         f"(volume 24h >= US$ {self.min_volume/1e6:.0f}M, "
+                         f"top {self.symbols_limit} + PEPE)"),
             "status": trade_status + " • " + updated_at
         }
