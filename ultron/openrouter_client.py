@@ -13,7 +13,7 @@ def load_api_key():
     key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if key:
         return key
-    path = os.path.expanduser("~/.config/ultron/openrouter.env")
+    path = os.path.join(os.environ.get("ULTRON_CONFIG_DIR", os.path.expanduser("~/.config/ultron")), "openrouter.env")
     try:
         with open(path, encoding="utf-8") as handle:
             for line in handle:
