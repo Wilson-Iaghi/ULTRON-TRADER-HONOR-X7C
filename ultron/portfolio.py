@@ -23,10 +23,14 @@ import json
 import math
 import os
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
+
+from ultron.file_lock import StaleStateError, interprocess_lock
 
 PAPER_ONLY = True
 SCHEMA_VERSION = 1
+MAX_AUDIT_EVENTS = 1000  # rotação do log; trades nunca são apagados
 
 
 class PortfolioCorrompido(RuntimeError):
@@ -81,6 +85,11 @@ class PaperPortfolio:
         self._initial_cash = _num("initial_cash", initial_cash, positivo=True)
         self._day = day or datetime.now(timezone.utc).date().isoformat()
         self.recovered_from_backup = False
+        self._disk_checksum = None
+        self._last_read_checksum = None
+        self._dirty = False
+        self._batch_depth = 0
+        self._allow_overwrite = False
         self.state = self._load()
 
     # ---------- carga / gravação ----------
@@ -91,6 +100,7 @@ class PaperPortfolio:
             raise PortfolioCorrompido(f"{path}: formato desconhecido")
         if doc.get("checksum") != _checksum(doc["payload"]):
             raise PortfolioCorrompido(f"{path}: checksum não confere")
+        self._last_read_checksum = doc.get("checksum")
         payload = doc["payload"]
         self._validate(payload, path)
         return payload
@@ -115,7 +125,9 @@ class PaperPortfolio:
         if not self.path or not os.path.exists(self.path):
             return _estado_inicial(self._initial_cash, self._day)
         try:
-            return self._read_file(self.path)
+            state = self._read_file(self.path)
+            self._disk_checksum = self._last_read_checksum
+            return state
         except (PortfolioCorrompido, ValueError, OSError) as exc:
             backup = self.path + ".bak"
             if os.path.exists(backup):
@@ -125,6 +137,7 @@ class PaperPortfolio:
                     raise PortfolioCorrompido(
                         f"estado e backup corrompidos, preservados: {exc}")
                 self.recovered_from_backup = True
+                self._allow_overwrite = True
                 state["audit"].append({
                     "event_id": f"recovery-{len(state['audit']) + 1}",
                     "tipo": "recuperacao_backup", "ts": _agora(),
@@ -134,37 +147,112 @@ class PaperPortfolio:
             raise PortfolioCorrompido(
                 f"estado corrompido sem backup íntegro, preservado: {exc}")
 
+    def _disk_checksum_now(self):
+        if not self.path or not os.path.exists(self.path):
+            return None
+        try:
+            with open(self.path, encoding="utf-8") as fh:
+                return json.load(fh).get("checksum")
+        except (OSError, ValueError, AttributeError):
+            return "corrompido"
+
+    def _reload_from_disk(self):
+        self.state = self._read_file(self.path)
+        self._disk_checksum = self._last_read_checksum
+        self._dirty = False
+        self._allow_overwrite = False
+
     def _save_locked(self):
         if not self.path:
+            self._dirty = False
             return
-        doc = {"checksum": _checksum(self.state), "payload": self.state}
-        texto = json.dumps(doc, ensure_ascii=False, indent=1)
-        tmp = self.path + ".tmp"
-        # Backup da versão íntegra anterior antes de substituir.
-        if os.path.exists(self.path):
+        with interprocess_lock(self.path + ".lock"):
+            disk = self._disk_checksum_now()
+            if disk != self._disk_checksum and not self._allow_overwrite:
+                raise StaleStateError(
+                    "portfolio mudou no disco (outro processo escreveu); "
+                    "gravação velha recusada")
+            doc = {"checksum": _checksum(self.state), "payload": self.state}
+            texto = json.dumps(doc, ensure_ascii=False, indent=1)
+            tmp = self.path + ".tmp"
+            if os.path.exists(self.path):
+                try:
+                    self._read_file(self.path)
+                except (PortfolioCorrompido, ValueError, OSError):
+                    pass
+                else:
+                    with open(self.path, "rb") as src, \
+                            open(self.path + ".bak", "wb") as dst:
+                        dst.write(src.read())
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(texto)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, self.path)
             try:
-                self._read_file(self.path)
-            except (PortfolioCorrompido, ValueError, OSError):
-                pass  # não sobrescreve backup bom com arquivo ruim
-            else:
-                with open(self.path, "rb") as src, \
-                        open(self.path + ".bak", "wb") as dst:
-                    dst.write(src.read())
-        with open(tmp, "w", encoding="utf-8") as fh:
-            fh.write(texto)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, self.path)
+                fd = os.open(os.path.dirname(os.path.abspath(self.path)),
+                             os.O_RDONLY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+            except OSError:
+                pass
+            self._disk_checksum = doc["checksum"]
+            self._dirty = False
+            self._allow_overwrite = False
+
+    def flush(self):
+        """Grava só se mudou; flush velho recarrega em vez de apagar."""
+        with self._lock:
+            if not self.path:
+                return False
+            disk = self._disk_checksum_now()
+            if disk != self._disk_checksum and not self._allow_overwrite:
+                if disk is not None and disk != "corrompido":
+                    self._reload_from_disk()
+                    return False
+                raise StaleStateError("portfolio sumiu/corrompeu no disco")
+            if _checksum(self.state) == disk:
+                self._dirty = False
+                return False
+            self._dirty = True
+            self._save_locked()
+            return True
+
+    @contextmanager
+    def batch(self):
+        with self._lock:
+            self._batch_depth += 1
+            try:
+                yield self
+            finally:
+                self._batch_depth -= 1
+                if self._batch_depth == 0 and self._dirty:
+                    try:
+                        self._save_locked()
+                    except StaleStateError:
+                        self._reload_from_disk()
+                        raise
 
     def _mutate(self, fn):
         """Aplica mudança e persiste; falha de gravação desfaz tudo."""
         with self._lock:
             anterior = copy.deepcopy(self.state)
             resultado = fn(self.state)
+            if len(self.state.get("audit") or []) > MAX_AUDIT_EVENTS:
+                del self.state["audit"][:-MAX_AUDIT_EVENTS]
+            self._dirty = True
+            if self._batch_depth:
+                return resultado
             try:
                 self._save_locked()
+            except StaleStateError:
+                self._reload_from_disk()
+                raise
             except Exception:
                 self.state = anterior
+                self._dirty = False
                 raise
             return resultado
 
@@ -234,6 +322,8 @@ class PaperPortfolio:
         return self._mutate(fn)
 
     def set_last_candle(self, candle_id):
+        if self.state.get("last_candle_id") == candle_id:
+            return  # dedupe: sem mudança, sem gravação
         def fn(s):
             s["last_candle_id"] = candle_id
         self._mutate(fn)
@@ -241,7 +331,11 @@ class PaperPortfolio:
     def record_decision(self, decision):
         def fn(s):
             s["last_decision"] = copy.deepcopy(decision)
-            if not decision.get("entrada_simulada"):
+            ultimo = s["audit"][-1] if s["audit"] else {}
+            if not decision.get("entrada_simulada") and not (
+                    ultimo.get("tipo") == "bloqueio"
+                    and ultimo.get("responsavel") == decision.get("responsavel")
+                    and ultimo.get("detalhe") == decision.get("detalhe")):
                 s["audit"].append({
                     "event_id": f"block-{len(s['audit']) + 1}",
                     "tipo": "bloqueio", "ts": _agora(),
@@ -256,6 +350,23 @@ class PaperPortfolio:
         derivado do candle, devolve a existente sem debitar de novo.
         """
         entry_cost = _num("entry_cost", sizing["entry_cost"], positivo=True)
+        # Última linha de defesa: posição com stop <= 0, alvo abaixo
+        # da entrada ou perda acima do orçamento nunca é aberta,
+        # mesmo se o sizing vier adulterado de outra camada.
+        _num("quantity", sizing["quantity"], positivo=True)
+        entry_fill = _num("entry_fill", sizing["entry_fill"], positivo=True)
+        stop_price = _num("stop_price", sizing["stop_price"], positivo=True)
+        target_price = _num("target_price", sizing["target_price"],
+                            positivo=True)
+        if not stop_price < entry_fill < target_price:
+            raise ValueError("stop/entrada/alvo inconsistentes")
+        if sizing.get("paper_only") is not True:
+            raise ValueError("sizing sem paper_only")
+        perda = _num("estimated_loss_at_stop",
+                     sizing.get("estimated_loss_at_stop", 0.0))
+        orcamento = _num("risk_budget", sizing.get("risk_budget", 0.0))
+        if perda > orcamento + 1e-9:
+            raise ValueError("perda estimada acima do orçamento")
 
         def fn(s):
             trade_id = f"paper-{candle_id}" if candle_id is not None \
@@ -280,6 +391,7 @@ class PaperPortfolio:
                 "estimated_loss_at_stop":
                     float(sizing.get("estimated_loss_at_stop", 0.0)),
                 "opened_at": ts or _agora(), "candle_id": candle_id,
+                "entry_candle_id": candle_id,
                 "paper_only": True,
             }
             s["cash"] -= entry_cost
@@ -293,9 +405,15 @@ class PaperPortfolio:
         return self._mutate(fn)
 
     def close_position(self, exit_price, reason, fee=0.001,
-                       slippage=0.0005, ts=None):
+                       slippage=0.0005, ts=None, candle_id=None):
         """Fecha a posição aberta; repetir o fecho não duplica PnL."""
         exit_price = _num("exit_price", exit_price, positivo=True)
+        pos_atual = self.state["position"]
+        if pos_atual is not None and candle_id is not None:
+            entrada = pos_atual.get("entry_candle_id",
+                                    pos_atual.get("candle_id"))
+            if entrada is not None and candle_id <= entrada:
+                return None  # saída só por candle posterior à entrada
         fee = _num("fee", fee)
         slippage = _num("slippage", slippage)
 

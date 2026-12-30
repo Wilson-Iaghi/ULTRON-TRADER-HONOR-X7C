@@ -27,12 +27,12 @@ class TestCoordinator(unittest.TestCase):
     def test_divergencia_abstencao(self):
         r = coordinate({}, lambda s: good("CONFIRMAR"),
                        lambda s: good("AGUARDAR"))
-        self.assertEqual(r["consensus"], "DIVERGENCIA_OU_ABSTENCAO")
+        self.assertEqual(r["consensus"], "ABSTENCAO")
 
     def test_falha_nao_aprova(self):
         r = coordinate({}, lambda s: good("CONFIRMAR"),
                        lambda s: (_ for _ in ()).throw(TimeoutError()))
-        self.assertEqual(r["consensus"], "DIVERGENCIA_OU_ABSTENCAO")
+        self.assertEqual(r["consensus"], "ABSTENCAO")
         self.assertEqual(r["openrouter"]["decision"], "AGUARDAR")
 
     def test_timeout_abstencao(self):

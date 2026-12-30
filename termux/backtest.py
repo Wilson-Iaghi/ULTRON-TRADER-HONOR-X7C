@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Backtest honesto (SIMULAÇÃO): sem ordens reais, sem chaves.
+"""LEGADO — NÃO valida o motor vivo A/B (outra estratégia: long/short,
+15m, risco 1%). Para o motor vivo use ../backtest_ab.py (Etapa 3).
+Backtest honesto (SIMULAÇÃO): sem ordens reais, sem chaves.
 
 Modelo: sinal no fechamento, entrada na abertura do próximo candle, stop do
 motor, alvo RR 1,5, saída por tempo após 24 candles, stop antes do alvo no
