@@ -9,6 +9,7 @@ from kivy.metrics import dp
 from kivy.properties import (
     BooleanProperty,
     ListProperty,
+    NumericProperty,
     StringProperty,
 )
 from kivy.uix.boxlayout import BoxLayout
@@ -19,15 +20,23 @@ from ultron.ai_coordinator import coordinate
 from ultron.gemini_client import analyze as gemini_analyze
 from ultron.openrouter_client import analyze as openrouter_analyze
 from ultron.credentials import save_credentials, configured_status
+from ultron.layout_text import normalize_display_text, responsive_metrics
 
 
 # Dashboard roxo Iaghi (modelo do app Java), dados reais do motor.
 # Radar/Smart Money/DEX Trending ainda nao tem modulo neste app:
 # as abas mostram estado honesto, sem numero inventado.
 KV = """
+<WrapLabel@Label>:
+    size_hint_y: None
+    height: max(dp(18), self.texture_size[1])
+    halign: "left"
+    valign: "top"
+    text_size: self.width, None
+
 <SectionTitle@Label>:
     size_hint_y: None
-    height: "30dp"
+    height: "26dp"
     color: (0.72, 0.55, 1, 1)
     bold: True
     font_size: "15sp"
@@ -37,10 +46,10 @@ KV = """
 
 <InfoCard@BoxLayout>:
     orientation: "vertical"
-    padding: "12dp"
-    spacing: "4dp"
+    padding: "10dp"
+    spacing: "2dp"
     size_hint_y: None
-    height: "82dp"
+    height: "74dp"
     canvas.before:
         Color:
             rgba: (0.11, 0.07, 0.20, 1)
@@ -55,16 +64,22 @@ KV = """
             width: 1
 
 <CardTitle@Label>:
+    size_hint_y: None
+    height: "18dp"
     color: (0.78, 0.72, 0.92, 1)
     font_size: "11sp"
     halign: "left"
+    valign: "top"
     text_size: self.size
 
 <CardValue@Label>:
+    size_hint_y: None
+    height: "24dp"
     color: (1, 1, 1, 1)
     bold: True
-    font_size: "17sp"
+    font_size: "16sp"
     halign: "left"
+    valign: "top"
     text_size: self.size
 
 <TabButton@Button>:
@@ -74,7 +89,7 @@ KV = """
 
 <RootUI>:
     orientation: "vertical"
-    padding: "12dp"
+    padding: root.page_padding
     canvas.before:
         Color:
             rgba: (0.05, 0.03, 0.10, 1)
@@ -91,19 +106,19 @@ KV = """
         GridLayout:
             id: page_content
             cols: 1
-            spacing: dp(12)
-            padding: dp(2), dp(4), dp(2), dp(24)
+            spacing: root.page_spacing
+            padding: dp(2), dp(2), dp(2), dp(16)
             size_hint_y: None
             height: self.minimum_height
 
             BoxLayout:
                 size_hint_y: None
-                height: dp(64)
-                spacing: dp(12)
+                height: dp(56)
+                spacing: dp(10)
                 Image:
                     source: "assets/ultron_icon.png"
                     size_hint: None, None
-                    size: dp(60), dp(60)
+                    size: dp(52), dp(52)
                     allow_stretch: True
                     keep_ratio: True
                 BoxLayout:
@@ -111,7 +126,7 @@ KV = """
                     Label:
                         text: "[color=b18cff]ULTRON[/color] [color=4dd8e6]TRADER[/color]"
                         markup: True
-                        font_size: "26sp"
+                        font_size: "23sp"
                         bold: True
                         halign: "left"
                         valign: "middle"
@@ -124,14 +139,10 @@ KV = """
                         valign: "middle"
                         text_size: self.size
 
-            Label:
+            WrapLabel:
                 text: "PAPER TRADING  •  dados públicos da Binance  •  nenhuma ordem real"
                 font_size: "11sp"
                 color: (0.78, 0.72, 0.92, 1)
-                size_hint_y: None
-                height: dp(20)
-                halign: "left"
-                text_size: self.size
 
             Label:
                 text: root.state_badge
@@ -139,10 +150,10 @@ KV = """
                 bold: True
                 font_size: "13sp"
                 size_hint_y: None
-                height: dp(34)
+                height: max(dp(34), self.texture_size[1] + dp(14))
                 halign: "left"
                 valign: "middle"
-                text_size: self.width - dp(24), self.height
+                text_size: self.width - dp(24), None
                 padding: dp(12), 0
                 canvas.before:
                     Color:
@@ -159,42 +170,48 @@ KV = """
 
             GridLayout:
                 cols: 2
-                spacing: dp(8)
+                spacing: dp(6)
                 size_hint_y: None
-                height: dp(262)
+                height: root.card_height * 3 + dp(12)
                 InfoCard:
+                    height: root.card_height
                     CardTitle:
                         text: "SALDO SIMULADO"
                     CardValue:
                         text: root.cash
                 InfoCard:
+                    height: root.card_height
                     CardTitle:
                         text: "PNL DO DIA"
                     CardValue:
                         text: root.pnl_day
                         color: root.pnl_color
                 InfoCard:
+                    height: root.card_height
                     CardTitle:
                         text: "POSIÇÃO"
                     Label:
                         text: root.position_text
                         color: (1, 1, 1, 1)
                         bold: True
-                        font_size: "13sp"
+                        font_size: "12sp"
                         halign: "left"
                         valign: "top"
                         text_size: self.size
                 InfoCard:
+                    height: root.card_height
                     CardTitle:
                         text: "ATUALIZADO"
                     CardValue:
                         text: root.updated_at
                 InfoCard:
+                    height: root.card_height
                     CardTitle:
                         text: "PATRIMÔNIO"
                     CardValue:
                         text: root.equity
                 InfoCard:
+                    height: root.card_height
                     CardTitle:
                         text: "PEPE/USDT"
                     Label:
@@ -214,9 +231,9 @@ KV = """
             BoxLayout:
                 orientation: "vertical"
                 size_hint_y: None
-                height: dp(92) if root.error_text else dp(0)
+                height: self.minimum_height if root.error_text else dp(0)
                 opacity: 1 if root.error_text else 0
-                padding: dp(12)
+                padding: dp(10)
                 spacing: dp(4)
                 canvas.before:
                     Color:
@@ -225,20 +242,14 @@ KV = """
                         pos: self.pos
                         size: self.size
                         radius: [dp(10)]
-                Label:
+                WrapLabel:
                     text: root.error_text
                     color: (1, 0.85, 0.85, 1)
                     font_size: "12sp"
-                    halign: "left"
-                    valign: "middle"
-                    text_size: self.size
-                Label:
+                WrapLabel:
                     text: root.error_detail
                     color: (0.85, 0.70, 0.72, 1)
                     font_size: "10sp"
-                    halign: "left"
-                    valign: "middle"
-                    text_size: self.size
 
             Button:
                 text: "TENTAR NOVAMENTE"
@@ -252,8 +263,8 @@ KV = """
 
             BoxLayout:
                 size_hint_y: None
-                height: dp(52)
-                spacing: dp(10)
+                height: dp(48)
+                spacing: dp(8)
                 Button:
                     text: "INICIAR"
                     bold: True
@@ -270,7 +281,7 @@ KV = """
             Button:
                 text: "Exportar diário da simulação"
                 size_hint_y: None
-                height: dp(50)
+                height: dp(46)
                 bold: True
                 background_normal: ""
                 background_color: (0.20, 0.45, 0.75, 1)
@@ -278,9 +289,9 @@ KV = """
 
             GridLayout:
                 cols: 3
-                spacing: dp(8)
+                spacing: dp(6)
                 size_hint_y: None
-                height: dp(100)
+                height: root.tab_grid_height
                 TabButton:
                     text: "Mercados"
                     background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "mercados" else (0.13, 0.10, 0.24, 1)
@@ -306,8 +317,8 @@ KV = """
                 id: tab_panel
                 orientation: "vertical"
                 size_hint_y: None
-                height: dp(104)
-                padding: dp(12)
+                height: max(dp(64), self.minimum_height)
+                padding: dp(10)
                 spacing: dp(4)
                 canvas.before:
                     Color:
@@ -321,20 +332,15 @@ KV = """
                     Line:
                         rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
                         width: 1
-                Label:
+                WrapLabel:
                     text: root.tab_title
                     color: (0.72, 0.55, 1, 1)
                     bold: True
                     font_size: "14sp"
-                    halign: "left"
-                    text_size: self.size
-                Label:
+                WrapLabel:
                     text: root.tab_text
                     color: (0.88, 0.85, 0.96, 1)
                     font_size: "12sp"
-                    halign: "left"
-                    valign: "top"
-                    text_size: self.size
 
             SectionTitle:
                 id: sec_mercados
@@ -343,8 +349,8 @@ KV = """
             BoxLayout:
                 orientation: "vertical"
                 size_hint_y: None
-                height: dp(190)
-                padding: dp(10)
+                height: root.scanner_height
+                padding: dp(8)
                 canvas.before:
                     Color:
                         rgba: (0.11, 0.07, 0.20, 1)
@@ -360,12 +366,13 @@ KV = """
                 ScrollView:
                     do_scroll_x: True
                     do_scroll_y: True
+                    scroll_y: 1
                     Label:
                         text: root.scanner_text
                         markup: True
                         size_hint: None, None
-                        size: max(self.texture_size[0], self.parent.width), max(self.texture_size[1], self.parent.height)
-                        text_size: None, None
+                        size: max(self.texture_size[0], self.parent.width), self.texture_size[1]
+                        text_size: self.width, None
                         halign: "left"
                         valign: "top"
                         color: (0.90, 0.88, 0.97, 1)
@@ -378,8 +385,8 @@ KV = """
             BoxLayout:
                 orientation: "vertical"
                 size_hint_y: None
-                height: dp(128)
-                padding: dp(12)
+                height: self.minimum_height
+                padding: dp(10)
                 canvas.before:
                     Color:
                         rgba: (0.11, 0.07, 0.20, 1)
@@ -392,13 +399,10 @@ KV = """
                     Line:
                         rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
                         width: 1
-                Label:
+                WrapLabel:
                     text: root.risk_text
                     color: (0.88, 0.85, 0.96, 1)
                     font_size: "12sp"
-                    halign: "left"
-                    valign: "top"
-                    text_size: self.size
 
             SectionTitle:
                 id: sec_ia
@@ -407,8 +411,8 @@ KV = """
             BoxLayout:
                 orientation: "vertical"
                 size_hint_y: None
-                height: dp(112)
-                padding: dp(12)
+                height: self.minimum_height
+                padding: dp(10)
                 canvas.before:
                     Color:
                         rgba: (0.11, 0.07, 0.20, 1)
@@ -421,25 +425,18 @@ KV = """
                     Line:
                         rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
                         width: 1
-                Label:
+                WrapLabel:
                     text: root.ai_status
                     color: (0.90, 0.88, 0.97, 1)
                     font_size: "12sp"
-                    halign: "left"
-                    valign: "middle"
-                    text_size: self.width, self.height
 
             SectionTitle:
                 text: "CONFIGURAÇÕES DE INTELIGÊNCIA ARTIFICIAL"
 
-            Label:
+            WrapLabel:
                 text: "As chaves são armazenadas no espaço privado do aplicativo."
                 color: (0.78, 0.72, 0.92, 1)
                 font_size: "11sp"
-                size_hint_y: None
-                height: dp(28)
-                halign: "left"
-                text_size: self.size
 
             TextInput:
                 id: gemini_key
@@ -450,8 +447,8 @@ KV = """
                 use_handles: True
                 write_tab: False
                 size_hint_y: None
-                height: dp(50)
-                padding: dp(12), dp(14)
+                height: dp(48)
+                padding: dp(12), dp(13)
                 on_focus: root.ensure_visible(self) if self.focus else None
 
             TextInput:
@@ -463,32 +460,27 @@ KV = """
                 use_handles: True
                 write_tab: False
                 size_hint_y: None
-                height: dp(50)
-                padding: dp(12), dp(14)
+                height: dp(48)
+                padding: dp(12), dp(13)
                 on_focus: root.ensure_visible(self) if self.focus else None
 
             Button:
                 text: "SALVAR CHAVES NO CELULAR"
                 size_hint_y: None
-                height: dp(50)
+                height: dp(46)
                 background_normal: ""
                 background_color: (0.25, 0.18, 0.45, 1)
                 on_release: root.save_provider_keys(gemini_key.text, openrouter_key.text)
 
-            Label:
+            WrapLabel:
                 text: root.status
-                size_hint_y: None
-                height: dp(66)
-                text_size: self.width - dp(12), self.height
-                halign: "left"
-                valign: "middle"
                 color: (0.78, 0.72, 0.92, 1)
                 font_size: "11sp"
 
             Widget:
                 id: keyboard_spacer
                 size_hint_y: None
-                height: dp(24)
+                height: dp(16)
 """
 
 
@@ -547,6 +539,11 @@ class RootUI(BoxLayout):
     tab_text = StringProperty(TAB_CONTENT["mercados"][1])
     risk_text = StringProperty("")
     running = BooleanProperty(False)
+    page_padding = NumericProperty(10)
+    page_spacing = NumericProperty(8)
+    card_height = NumericProperty(74)
+    tab_grid_height = NumericProperty(94)
+    scanner_height = NumericProperty(180)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -561,6 +558,10 @@ class RootUI(BoxLayout):
         self.worker = None
         self._generation = 0
         Window.bind(keyboard_height=self._on_keyboard_height)
+        Window.bind(size=self._on_window_size)
+        self._on_window_size(Window, Window.size)
+        self.ai_status = normalize_display_text(self.ai_status)
+        self.tab_text = normalize_display_text(self.tab_text)
         self._apply_dashboard(self.engine.dashboard_snapshot())
         self._refresh_key_status()
 
@@ -597,7 +598,7 @@ class RootUI(BoxLayout):
             self.updated_at = dash["updated_at"]
         risk = dash.get("risk") or {}
         if risk:
-            self.risk_text = (
+            self.risk_text = normalize_display_text(
                 f"Capital inicial {risk['initial_cash']:.0f} USDT  •  "
                 "Spot público, sem chaves e sem ordens reais.\n"
                 f"Risco por operação: {risk['risk_fraction'] * 100:.1f}%  •  "
@@ -608,10 +609,21 @@ class RootUI(BoxLayout):
                 "Sentinel e Risk podem vetar qualquer entrada simulada."
             )
 
+    def _on_window_size(self, _window, size):
+        # Window.size vem em pixels; dp() converte a metrica logica.
+        metrics = responsive_metrics(
+            size[0] / dp(1), size[1] / dp(1)
+        )
+        self.page_padding = dp(metrics["page_padding"])
+        self.page_spacing = dp(metrics["page_spacing"])
+        self.card_height = dp(metrics["card_height"])
+        self.tab_grid_height = dp(metrics["tab_grid_height"])
+        self.scanner_height = dp(metrics["scanner_height"])
+
     # ---------- teclado / rolagem (preservado) ----------
     def _on_keyboard_height(self, _window, height):
         try:
-            self.ids.keyboard_spacer.height = dp(24) + max(0, height or 0)
+            self.ids.keyboard_spacer.height = dp(16) + max(0, height or 0)
         except Exception:
             pass
 
@@ -631,7 +643,8 @@ class RootUI(BoxLayout):
         if name not in TAB_CONTENT:
             return
         self.active_tab = name
-        self.tab_title, self.tab_text = TAB_CONTENT[name]
+        self.tab_title, tab_text = TAB_CONTENT[name]
+        self.tab_text = normalize_display_text(tab_text)
         target = {
             "mercados": "sec_mercados",
             "ia": "sec_ia",
@@ -784,7 +797,7 @@ class RootUI(BoxLayout):
     @staticmethod
     def _format_scanner(text):
         out = []
-        for line in (text or "").replace("\\n", "\n").splitlines():
+        for line in normalize_display_text(text).splitlines():
             esc = line.replace("&", "&amp;").replace("[", "&bl;").replace("]", "&br;")
             if "COMPRA" in line:
                 esc = "[color=3ddc84][b]" + esc + "[/b][/color]"
@@ -800,16 +813,16 @@ class RootUI(BoxLayout):
         self.pepe_price = snapshot["pepe_price"]
         self.pepe_signal = snapshot["pepe_signal"]
         self.scanner_text = self._format_scanner(snapshot["scanner"])
-        self.status = snapshot["status"]
+        self.status = normalize_display_text(snapshot["status"])
         self.error_text = ""
         self.error_detail = ""
         if self.running:
             self.state_badge = "• Monitorando os mercados"
             self.badge_color = [0.25, 0.95, 0.55, 1]
-        self.ai_status = snapshot.get(
+        self.ai_status = normalize_display_text(snapshot.get(
             "ai_status",
             "Gemini: AGUARDAR\nOpenRouter: AGUARDAR\nConsenso: AGUARDAR",
-        )
+        ))
 
 
 class UltronAndroidApp(App):

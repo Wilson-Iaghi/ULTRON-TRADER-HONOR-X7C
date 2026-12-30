@@ -4,7 +4,7 @@ package.name = ultrontrader
 package.domain = org.ultron.honorx7c
 source.dir = .
 source.include_exts = py,png,jpg,kv,json
-version = 1.1.5
+version = 1.1.6
 p4a.branch = v2024.01.21
 requirements = python3,kivy,certifi
 orientation = portrait
@@ -21,7 +21,7 @@ android.accept_sdk_license = True
 log_level = 2
 warn_on_root = 1
 
-# Device target: HONOR X7c / Android 14
+# Device target: HONOR X7c e Xiaomi Redmi Note 14 / Android 14
 # ARM64 build; Android 14 target SDK API 34.
 
 
