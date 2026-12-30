@@ -1,9 +1,29 @@
-import json, os, threading, time, urllib.parse, urllib.request
+import json, os, ssl, threading, time, urllib.parse, urllib.request
 from datetime import datetime, timezone
+
+import certifi
 
 from ultron.risk_manager import size_position
 from ultron.sentinel import check as sentinel_check
 from ultron.veto_gate import decide as veto_decide
+
+# Trava no núcleo, não só na interface: este motor nunca envia ordem real.
+PAPER_ONLY = True
+
+BASE = "https://api.binance.com"
+# O Android pode não expor um bundle de CAs ao Python. Use o bundle
+# atualizado do certifi, mantendo a validação TLS habilitada.
+TLS_CONTEXT = ssl.create_default_context(cafile=certifi.where())
+
+def get_json(path, params=None):
+    query = urllib.parse.urlencode(params or {})
+    req = urllib.request.Request(
+        BASE + path + ("?" + query if query else ""),
+        headers={"User-Agent": "ULTRON-TRADER-Android/1.0"}
+    )
+    with urllib.request.urlopen(req, timeout=15, context=TLS_CONTEXT) as response:
+        return json.loads(response.read().decode("utf-8"))
+cide
 
 # Trava no núcleo, não só na interface: este motor nunca envia ordem real.
 PAPER_ONLY = True
