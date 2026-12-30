@@ -10,6 +10,25 @@ def _provider_payload(provider, snapshot):
         return raw
     return {field: raw[field] for field in FIELDS}
 
+def classify_failure(exc):
+    """Classifica falha do provedor sem expor segredo nem corpo."""
+    text = (type(exc).__name__ + " " + str(exc)).lower()
+    for code in ("401", "403", "429"):
+        if code in text:
+            return "HTTP_" + code
+    if any(c in text for c in ("500", "502", "503", "504")):
+        return "HTTP_5XX"
+    if "timeout" in text or "timed out" in text:
+        return "TIMEOUT"
+    if "não configurada" in text or "nao configurada" in text:
+        return "SEM_CHAVE"
+    if "json" in text:
+        return "JSON_INVALIDO"
+    if "vazi" in text or "empty" in text:
+        return "RESPOSTA_VAZIA"
+    return "FALHA_" + type(exc).__name__.upper()
+
+
 def _call(name, provider, snapshot, model):
     result = specialist_opinion(
         lambda data: _provider_payload(provider, data), snapshot, model)
@@ -40,10 +59,13 @@ def coordinate(snapshot, gemini_provider, openrouter_provider,
             results[name] = {
                 "decision": "AGUARDAR", "confidence": 0.0,
                 "rationale": "falha do provedor", "supporting_factors": [],
-                "risks": [type(exc).__name__], "invalidation_conditions": [],
+                "risks": [classify_failure(exc)],
+                "invalidation_conditions": [],
                 "data_quality": "INSUFFICIENT", "model_id": dict(
                     (n, m) for n, _, m in providers)[name],
-                "provider": name, "status": "ERROR", "latency_ms": 0,
+                "provider": name,
+                "status": "ERRO_" + classify_failure(exc),
+                "latency_ms": 0,
                 "paper_only": True,
             }
     for future in pending:

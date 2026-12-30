@@ -94,3 +94,27 @@ class PersistenceRestartTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProviderStateTests(unittest.TestCase):
+    def test_masked_state_words_and_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cfg = os.path.join(folder, "private_config")
+            self.assertEqual(masked_status(cfg)["gemini"]["state"], "AUSENTE")
+            save_credentials(cfg, "gem-fake-123", "")
+            self.assertEqual(masked_status(cfg)["gemini"]["state"],
+                             "CONFIGURADA")
+            with open(os.path.join(cfg, "openrouter.env"), "w") as fh:
+                fh.write("formato-invalido-sem-igual\n")
+            self.assertEqual(masked_status(cfg)["openrouter"]["state"],
+                             "ERRO")
+
+    def test_classify_failure_without_secret(self):
+        from ultron.ai_coordinator import classify_failure
+        self.assertEqual(classify_failure(RuntimeError("HTTP 429 x")),
+                         "HTTP_429")
+        self.assertEqual(classify_failure(TimeoutError("timed out")),
+                         "TIMEOUT")
+        self.assertEqual(
+            classify_failure(RuntimeError("GEMINI_API_KEY não configurada")),
+            "SEM_CHAVE")

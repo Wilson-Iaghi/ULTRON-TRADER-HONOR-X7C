@@ -462,7 +462,7 @@ KV = """
                 text: "CONFIGURAÇÕES DE INTELIGÊNCIA ARTIFICIAL"
 
             WrapLabel:
-                text: "As chaves são armazenadas no espaço privado do aplicativo e salvas automaticamente ao sair do campo ou fechar o app. Campo vazio mantém a chave já salva; por segurança ela não volta a aparecer."
+                text: "As chaves ficam no espaço privado do aplicativo e são salvas automaticamente ao sair do campo ou fechar o app. Campo vazio mantém a chave já salva; por segurança ela não volta a aparecer. Atenção: desinstalar o app ou limpar os dados apaga chaves, histórico e configurações deste aparelho."
                 color: (0.78, 0.72, 0.92, 1)
                 font_size: "11sp"
 
@@ -521,7 +521,9 @@ TAB_CONTENT = {
     "mercados": (
         "Mercados",
         "Scanner multimoedas real logo abaixo, com dados públicos da "
-        "Binance. Toque em INICIAR para analisar os mercados.",
+        "Binance. Toque em INICIAR para analisar os mercados. "
+        "Entradas simuladas são registradas somente em PEPEUSDT; "
+        "COMPRA em outro par é só sinal do scanner, não operação.",
     ),
     "radar": (
         "Radar de memecoins",
@@ -761,10 +763,12 @@ class RootUI(BoxLayout):
         state = masked_status(self.config_dir)
 
         def label(name, info):
+            if info.get("state") == "ERRO":
+                return name + ": ERRO ao ler a chave salva; salve novamente"
             if not info["configured"]:
-                return name + ": ausente"
+                return name + ": AUSENTE"
             when = (info.get("saved_at") or "")[:16].replace("T", " ")
-            return (name + ": salva neste aparelho ••••"
+            return (name + ": CONFIGURADA neste aparelho ••••"
                     + (" em " + when if when else ""))
 
         self.key_status = (
@@ -814,6 +818,7 @@ class RootUI(BoxLayout):
         try:
             paths = self.engine.export_diary(
                 os.path.join(self.base_dir, "exportacoes"))
+            self._persist_session()
         except Exception as exc:
             self.status = (
                 "Não foi possível exportar o diário: "
@@ -821,7 +826,7 @@ class RootUI(BoxLayout):
             )
             return
         self.status = (
-            "Diário exportado no armazenamento privado do app: "
+            "Backup sem chaves exportado no armazenamento privado: "
             + os.path.basename(paths["json"]) + " e "
             + os.path.basename(paths["csv"])
             + ". Compartilhar/salvar fora do app ainda não está ligado."

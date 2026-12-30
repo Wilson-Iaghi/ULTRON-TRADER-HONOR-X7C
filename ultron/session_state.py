@@ -33,6 +33,7 @@ def save_session(base_dir, data):
     os.makedirs(base_dir, exist_ok=True)
     payload = {k: data.get(k) for k in _ALLOWED
                if isinstance(data.get(k), str)}
+    payload["schema"] = 1
     payload["saved_at"] = datetime.now(timezone.utc).isoformat()
     path = os.path.join(base_dir, SESSION_FILE)
     fd, tmp = tempfile.mkstemp(prefix=".session-", dir=base_dir, text=True)
@@ -138,7 +139,9 @@ def format_history(trades, position, audit, limit=8):
                 detail=last.get("detalhe") or "sem detalhe",
                 total=len(blocks)))
     if not lines:
-        return ("Nenhuma entrada simulada registrada ainda. Quando o "
-                "robô abrir ou fechar uma operação simulada, ela fica "
-                "salva aqui e no diário exportável.")
+        return ("Nenhuma entrada simulada registrada ainda. O motor "
+                "registra entradas somente em PEPEUSDT; sinais COMPRA "
+                "de outros pares no scanner não são operações. Quando "
+                "houver abertura/fechamento simulado, fica salvo aqui "
+                "e no diário exportável.")
     return "\n".join(lines)

@@ -110,6 +110,7 @@ def save_credentials(config_dir, gemini_key="", openrouter_key=""):
         if _read(path, name) != value:
             raise OSError("falha ao confirmar gravação da chave")
         meta[name] = {
+            "schema": 1,
             "saved_at": datetime.now(timezone.utc).isoformat(),
             "fingerprint": hashlib.sha256(
                 value.encode("utf-8")).hexdigest()[:8],
@@ -136,10 +137,15 @@ def masked_status(config_dir):
     out = {}
     for label, name in (("gemini", "GEMINI_API_KEY"),
                         ("openrouter", "OPENROUTER_API_KEY")):
-        configured = bool(_read(os.path.join(config_dir, _FILES[name]), name))
+        path = os.path.join(config_dir, _FILES[name])
+        configured = bool(_read(path, name))
+        # Arquivo existe mas não lê/formato inválido = ERRO, não AUSENTE.
+        estado = ("CONFIGURADA" if configured
+                  else "ERRO" if os.path.exists(path) else "AUSENTE")
         info = meta.get(name) or {}
         out[label] = {
             "configured": configured,
+            "state": estado,
             "saved_at": info.get("saved_at") if configured else None,
             "fingerprint": info.get("fingerprint") if configured else None,
         }
