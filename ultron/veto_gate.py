@@ -24,13 +24,25 @@ def _resolve(control):
         return {"liberado": False, "motivo": f"erro:{type(exc).__name__}"}
 
 
-def decide(votes, sentinel, risk):
-    """votes: dict agente->bool recomenda entrada. Retorna decisão."""
+def decide(votes, sentinel, risk, context=None):
+    """votes: dict agente->bool recomenda entrada. Retorna decisão.
+
+    context vincula a decisão ao snapshot (símbolo/candle/preço):
+    decisão registrada não vale para outro candle (anti-replay).
+    """
     safe_votes = {}
     if isinstance(votes, dict):
         safe_votes = {str(k): v is True for k, v in votes.items()}
+    safe_context = {}
+    if isinstance(context, dict):
+        for key in ("symbol", "candle_id", "price", "atr"):
+            value = context.get(key)
+            if isinstance(value, (str, int, float)) \
+                    and not isinstance(value, bool):
+                safe_context[key] = value
     record = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-              "votes": safe_votes, "entrada_simulada": False,
+              "votes": safe_votes, "context": safe_context,
+              "entrada_simulada": False,
               "paper_only": PAPER_ONLY}
     # Serializa a decisão: controles avaliados uma única vez, sem corrida
     # entre avaliação do veto e liberação da entrada.

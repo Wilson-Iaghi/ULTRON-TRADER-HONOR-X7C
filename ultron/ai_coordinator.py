@@ -1,6 +1,7 @@
 """Orquestração paralela consultiva Gemini + OpenRouter; nunca libera operação."""
 from concurrent.futures import ThreadPoolExecutor, wait
-from ultron.gemini_specialist import FIELDS, opinion as specialist_opinion
+from ultron.gemini_specialist import (FIELDS, classify_failure,
+                                     opinion as specialist_opinion)
 
 def _provider_payload(provider, snapshot):
     raw = provider(snapshot)
@@ -14,8 +15,14 @@ def _call(name, provider, snapshot, model):
     result = specialist_opinion(
         lambda data: _provider_payload(provider, data), snapshot, model)
     result["provider"] = name
-    result["status"] = ("RESPOSTA_VALIDADA" if result.get("data_quality") == "OK"
-                        else "ABSTENCAO_OU_FALHA")
+    if result.get("failure_class"):
+        result["status"] = "FALHA_" + result["failure_class"]
+    elif result.get("decision") == "AGUARDAR":
+        result["status"] = "ABSTENCAO"
+    elif result.get("data_quality") == "OK":
+        result["status"] = "RESPOSTA_VALIDADA"
+    else:
+        result["status"] = "ABSTENCAO_DADOS_INSUFICIENTES"
     return result
 
 def coordinate(snapshot, gemini_provider, openrouter_provider,
@@ -40,10 +47,13 @@ def coordinate(snapshot, gemini_provider, openrouter_provider,
             results[name] = {
                 "decision": "AGUARDAR", "confidence": 0.0,
                 "rationale": "falha do provedor", "supporting_factors": [],
-                "risks": [type(exc).__name__], "invalidation_conditions": [],
+                "risks": [classify_failure(exc)],
+                "invalidation_conditions": [],
                 "data_quality": "INSUFFICIENT", "model_id": dict(
                     (n, m) for n, _, m in providers)[name],
-                "provider": name, "status": "ERROR", "latency_ms": 0,
+                "provider": name,
+                "status": "ERRO_" + classify_failure(exc),
+                "latency_ms": 0,
                 "paper_only": True,
             }
     for future in pending:
@@ -66,7 +76,8 @@ def coordinate(snapshot, gemini_provider, openrouter_provider,
     elif gd == "REJEITAR" and od == "REJEITAR":
         consensus = "CONSENSO_REJEITAR"
     else:
-        consensus = "DIVERGENCIA_OU_ABSTENCAO"
+        consensus = ("ABSTENCAO" if "AGUARDAR" in (gd, od)
+                     else "DIVERGENCIA")
     return {
         "consensus": consensus, "gemini": gemini, "openrouter": openrouter,
         "paper_only": True, "execution_authority": False,
