@@ -7,6 +7,9 @@ from kivy.lang import Builder
 from kivy.properties import StringProperty, BooleanProperty
 from kivy.uix.boxlayout import BoxLayout
 from ultron.engine import UltronEngine
+from ultron.ai_coordinator import coordinate
+from ultron.gemini_client import analyze as gemini_analyze
+from ultron.openrouter_client import analyze as openrouter_analyze
 
 KV = """
 <RootUI>:
@@ -99,6 +102,7 @@ class RootUI(BoxLayout):
     pepe_signal = StringProperty("Aguardando")
     scanner_text = StringProperty("Toque em INICIAR para analisar os mercados.")
     status = StringProperty("Pronto. Nenhuma ordem real será enviada.")
+    ai_status = StringProperty("Gemini: NÃO TESTADO  •  OpenRouter: NÃO TESTADO\\nConsenso: AGUARDAR")
     running = BooleanProperty(False)
 
     def __init__(self, **kwargs):
@@ -144,6 +148,7 @@ class RootUI(BoxLayout):
         self.pepe_signal = s["pepe_signal"]
         self.scanner_text = s["scanner"]
         self.status = s["status"]
+        self.ai_status = s.get("ai_status", "Gemini: AGUARDAR  •  OpenRouter: AGUARDAR\\nConsenso: AGUARDAR")
 
 class UltronAndroidApp(App):
     def build(self):
