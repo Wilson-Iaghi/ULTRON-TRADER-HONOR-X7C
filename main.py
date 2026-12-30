@@ -78,7 +78,8 @@ KV = """
         bold: True
     ScrollView:
         do_scroll_x: False
-        size_hint_y: 0.32
+        size_hint_y: None
+        height: "145dp"
         Label:
             text: root.scanner_text
             size_hint_y: None
@@ -97,9 +98,12 @@ KV = """
     Label:
         text: root.ai_status
         size_hint_y: None
-        height: "60dp"
+        height: "72dp"
+        text_size: self.width - dp(8), None
+        halign: "left"
+        valign: "middle"
         color: (0.85, 0.9, 1, 1)
-        font_size: "10sp"
+        font_size: "11sp"
     TextInput:
         id: gemini_key
         hint_text: "Chave Gemini (opcional)"
@@ -122,7 +126,10 @@ KV = """
     Label:
         text: root.status
         size_hint_y: None
-        height: "42dp"
+        height: "58dp"
+        text_size: self.width - dp(8), None
+        halign: "left"
+        valign: "middle"
         color: (0.7, 0.8, 0.9, 1)
         font_size: "10sp"
 """
@@ -200,9 +207,16 @@ class RootUI(BoxLayout):
                     + "Consenso: " + ai["consensus"]
                 )
                 Clock.schedule_once(lambda dt, s=snapshot: self._update_ui(s))
-            except Exception:
-                Clock.schedule_once(lambda dt: setattr(
-                    self, "status", "Falha temporária na análise; operação permanece bloqueada."))
+            except Exception as exc:
+                # Diagnóstico curto e sanitizado: nunca mostrar URLs, tokens ou chaves.
+                detail = str(exc).replace("\n", " ").replace("\r", " ").strip()
+                detail = detail[:100] if detail else "sem detalhes"
+                diagnostic = (
+                    "Falha na consulta de mercado [" + type(exc).__name__ + "]: "
+                    + detail + ". Nova tentativa em 30s; Paper Trading bloqueado."
+                )
+                Clock.schedule_once(lambda dt, msg=diagnostic: setattr(
+                    self, "status", msg))
             for _ in range(30):
                 if not self.running:
                     break
