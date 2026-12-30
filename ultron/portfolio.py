@@ -256,6 +256,23 @@ class PaperPortfolio:
         derivado do candle, devolve a existente sem debitar de novo.
         """
         entry_cost = _num("entry_cost", sizing["entry_cost"], positivo=True)
+        # Última linha de defesa: posição com stop <= 0, alvo abaixo
+        # da entrada ou perda acima do orçamento nunca é aberta,
+        # mesmo se o sizing vier adulterado de outra camada.
+        _num("quantity", sizing["quantity"], positivo=True)
+        entry_fill = _num("entry_fill", sizing["entry_fill"], positivo=True)
+        stop_price = _num("stop_price", sizing["stop_price"], positivo=True)
+        target_price = _num("target_price", sizing["target_price"],
+                            positivo=True)
+        if not stop_price < entry_fill < target_price:
+            raise ValueError("stop/entrada/alvo inconsistentes")
+        if sizing.get("paper_only") is not True:
+            raise ValueError("sizing sem paper_only")
+        perda = _num("estimated_loss_at_stop",
+                     sizing.get("estimated_loss_at_stop", 0.0))
+        orcamento = _num("risk_budget", sizing.get("risk_budget", 0.0))
+        if perda > orcamento + 1e-9:
+            raise ValueError("perda estimada acima do orçamento")
 
         def fn(s):
             trade_id = f"paper-{candle_id}" if candle_id is not None \

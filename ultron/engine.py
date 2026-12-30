@@ -212,11 +212,28 @@ class UltronEngine:
                 return {"liberado": False,
                         "motivo": f"erro:{type(exc).__name__}:{exc}"[:200],
                         "paper_only": PAPER_ONLY}
+            # Não confiar só nas flags: revalidar números do sizing.
+            # Stop <= 0, perda acima do orçamento ou orçamento acima
+            # do limite configurado bloqueiam, venha de onde vier.
+            import math as _math
+            def _pos(key):
+                v = sizing.get(key)
+                return (isinstance(v, (int, float))
+                        and not isinstance(v, bool)
+                        and _math.isfinite(v) and v > 0)
             ok = (sizing.get("paper_only") is True
                   and sizing.get("within_risk_limit") is True
                   and sizing.get("affordability_ok") is True
-                  and sizing.get("quantity", 0) > 0
-                  and sizing.get("entry_cost", 0) <= self.cash)
+                  and all(_pos(k) for k in (
+                      "quantity", "entry_fill", "stop_price",
+                      "target_price", "entry_cost", "risk_budget"))
+                  and sizing["stop_price"] < sizing["entry_fill"]
+                  < sizing["target_price"]
+                  and _pos("estimated_loss_at_stop")
+                  and sizing["estimated_loss_at_stop"]
+                  <= sizing["risk_budget"] + 1e-9
+                  and sizing["risk_budget"] <= self.cash * self.risk + 1e-9
+                  and sizing["entry_cost"] <= self.cash + 1e-9)
             return {"liberado": ok,
                     "motivo": "ok" if ok else "fora_dos_limites",
                     "paper_only": PAPER_ONLY}
@@ -225,7 +242,10 @@ class UltronEngine:
             {"engine_signal": True},
             lambda: self._sentinel_fn(sig, self.cash,
                                       day_start_equity=self.day_start),
-            risk_control)
+            risk_control,
+            context={"symbol": "PEPEUSDT",
+                     "candle_id": self.last_pepe_candle,
+                     "price": sig.get("price"), "atr": sig.get("atr")})
         self.portfolio.record_decision(decision)
         if not decision["entrada_simulada"]:
             who = decision.get("responsavel", "veto")
