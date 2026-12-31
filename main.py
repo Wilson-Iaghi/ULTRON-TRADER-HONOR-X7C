@@ -19,6 +19,8 @@ from ultron.engine import UltronEngine
 from ultron.ai_coordinator import coordinate
 from ultron.gemini_client import analyze as gemini_analyze
 from ultron.openrouter_client import analyze as openrouter_analyze
+from ultron.groq_client import analyze as groq_analyze
+from ultron.ai_history import append_history
 from ultron.credentials import (PLAINTEXT_WARNING, delete_credentials,
                                 save_credentials, masked_status)
 from ultron.ab_trading import format_ab
@@ -503,6 +505,33 @@ KV = """
                     color: (0.90, 0.88, 0.97, 1)
                     font_size: "12sp"
 
+
+            SectionTitle:
+                id: sec_indicadores
+                text: "INDICADORES FASE 1  •  CONSULTIVOS"
+
+            BoxLayout:
+                orientation: "vertical"
+                size_hint_y: None
+                height: self.minimum_height
+                padding: dp(10)
+                canvas.before:
+                    Color:
+                        rgba: (0.11, 0.07, 0.20, 1)
+                    RoundedRectangle:
+                        pos: self.pos
+                        size: self.size
+                        radius: [dp(10)]
+                    Color:
+                        rgba: (0.45, 0.25, 0.85, 0.55)
+                    Line:
+                        rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
+                        width: 1
+                WrapLabel:
+                    text: root.indicators_text
+                    color: (0.90, 0.88, 0.97, 1)
+                    font_size: "12sp"
+
             SectionTitle:
                 id: sec_ia
                 text: "CENTRAL MULTI-IA  •  CONSULTIVA"
@@ -568,13 +597,27 @@ KV = """
                 padding: dp(12), dp(13)
                 on_focus: root.ensure_visible(self) if self.focus else root.autosave_pending_keys()
 
+
+            TextInput:
+                id: groq_key
+                hint_text: "Chave Groq (opcional)"
+                password: True
+                multiline: False
+                use_bubble: True
+                use_handles: True
+                write_tab: False
+                size_hint_y: None
+                height: dp(48)
+                padding: dp(12), dp(13)
+                on_focus: root.ensure_visible(self) if self.focus else root.autosave_pending_keys()
+
             Button:
                 text: "SALVAR CHAVES NO CELULAR"
                 size_hint_y: None
                 height: dp(46)
                 background_normal: ""
                 background_color: (0.25, 0.18, 0.45, 1)
-                on_release: root.save_provider_keys(gemini_key.text, openrouter_key.text)
+                on_release: root.save_provider_keys(gemini_key.text, openrouter_key.text, groq_key.text)
 
             Button:
                 text: "APAGAR CHAVES DESTE APARELHO"
@@ -631,7 +674,7 @@ TAB_CONTENT = {
     ),
     "ia": (
         "ULTRON IA",
-        "Gemini + OpenRouter consultivos, sem autoridade de execução. "
+        "Gemini + OpenRouter + Groq consultivos, sem autoridade de execução. "
         "Quem pode bloquear entrada simulada é o Sentinel e o Risk. "
         "Central e configuração logo abaixo.",
     ),
@@ -650,7 +693,8 @@ class RootUI(BoxLayout):
     scanner_text = StringProperty("Toque em INICIAR para analisar os mercados.")
     status = StringProperty("Paper Trading ativo. Nenhuma ordem real será enviada.")
     ai_status = StringProperty(
-        "Gemini: NÃO CONFIGURADO\nOpenRouter: NÃO CONFIGURADO\nConsenso: AGUARDAR"
+        "Gemini: NÃO CONFIGURADO\nOpenRouter: NÃO CONFIGURADO\n"
+        "Groq: NÃO CONFIGURADO\nConsenso: AGUARDAR"
     )
     state_badge = StringProperty("• Pausado — toque em INICIAR")
     badge_color = ListProperty([0.78, 0.72, 0.92, 1])
@@ -663,6 +707,8 @@ class RootUI(BoxLayout):
     history_text = StringProperty("Carregando histórico salvo...")
     opportunities_text = StringProperty("Carregando oportunidades salvas...")
     money_text = StringProperty("Carregando Money Manager...")
+    indicators_text = StringProperty(
+        "Indicadores Fase 1 aguardando primeira coleta.")
     entries_label = StringProperty("PAUSAR ENTRADAS (MODO HÍBRIDO)")
     key_status = StringProperty("")
     running = BooleanProperty(False)
@@ -904,6 +950,9 @@ class RootUI(BoxLayout):
             self.pepe_signal = (
                 f"Posições A {len(ab['A']['positions'])}/10  •  "
                 f"B {len(ab['B']['positions'])}/10")
+        if dash.get("indicators_text"):
+            self.indicators_text = normalize_display_text(
+                dash["indicators_text"])
         if dash.get("updated_at"):
             self.updated_at = dash["updated_at"]
         risk = dash.get("risk") or {}
@@ -992,23 +1041,28 @@ class RootUI(BoxLayout):
 
         self.key_status = (
             label("Gemini", state["gemini"]) + "\n"
-            + label("OpenRouter", state["openrouter"]))
+            + label("OpenRouter", state["openrouter"]) + "\n"
+            + label("Groq", state["groq"]))
         self.status = (
             "Chaves locais: Gemini "
             + ("configurada" if state["gemini"]["configured"] else "ausente")
             + " | OpenRouter "
             + ("configurada" if state["openrouter"]["configured"]
                else "ausente")
+            + " | Groq "
+            + ("configurada" if state["groq"]["configured"] else "ausente")
             + ". Campos vazios preservam chaves salvas.")
 
-    def save_provider_keys(self, gemini_key, openrouter_key):
-        if not gemini_key.strip() and not openrouter_key.strip():
+    def save_provider_keys(self, gemini_key, openrouter_key, groq_key=""):
+        if (not gemini_key.strip() and not openrouter_key.strip()
+                and not groq_key.strip()):
             self._refresh_key_status()
             self.status = (
                 "Nenhuma chave nova digitada; as já salvas foram mantidas.")
             return
         try:
-            save_credentials(self.config_dir, gemini_key, openrouter_key)
+            save_credentials(self.config_dir, gemini_key, openrouter_key,
+                             groq_key)
         except Exception as exc:
             self.status = (
                 "Não foi possível salvar as chaves ("
@@ -1017,6 +1071,7 @@ class RootUI(BoxLayout):
             return
         self.ids.gemini_key.text = ""
         self.ids.openrouter_key.text = ""
+        self.ids.groq_key.text = ""
         self._refresh_key_status()
         self.status = (
             "Chaves salvas e confirmadas no armazenamento privado do "
@@ -1032,6 +1087,7 @@ class RootUI(BoxLayout):
             return
         self.ids.gemini_key.text = ""
         self.ids.openrouter_key.text = ""
+        self.ids.groq_key.text = ""
         self._refresh_key_status()
         self.status = ("Chaves apagadas deste aparelho. " + PLAINTEXT_WARNING)
         self._persist_session()
@@ -1040,10 +1096,11 @@ class RootUI(BoxLayout):
         try:
             gemini = self.ids.gemini_key.text
             openrouter = self.ids.openrouter_key.text
+            groq = self.ids.groq_key.text
         except Exception:
             return
-        if gemini.strip() or openrouter.strip():
-            self.save_provider_keys(gemini, openrouter)
+        if gemini.strip() or openrouter.strip() or groq.strip():
+            self.save_provider_keys(gemini, openrouter, groq)
 
     # ---------- exportar diário ----------
     def export_diary(self):
@@ -1133,11 +1190,17 @@ class RootUI(BoxLayout):
                     "price": snapshot.get("pepe_price"),
                     "signal": snapshot.get("pepe_signal"),
                     "scanner": snapshot.get("scanner", "")[:5000],
+                    "indicators": snapshot.get("market_state"),
                     "paper_only": True,
                 }
                 ai = coordinate(
-                    ai_snapshot, gemini_analyze, openrouter_analyze, timeout=35
-                )
+                    ai_snapshot, gemini_analyze, openrouter_analyze,
+                    timeout=35, groq_provider=groq_analyze)
+                try:
+                    append_history(os.path.join(
+                        self.config_dir, "ai_history.jsonl"), ai)
+                except Exception:
+                    pass  # histórico falhar não libera nada
                 snapshot["ai_status"] = (
                     "Gemini: "
                     + ai["gemini"].get("status", "ABSTENCAO")
@@ -1151,6 +1214,12 @@ class RootUI(BoxLayout):
                     + ai["openrouter"].get("decision", "AGUARDAR")
                     + " ("
                     + str(ai["openrouter"].get("latency_ms", 0))
+                    + " ms)\nGroq: "
+                    + ai.get("groq", {}).get("status", "ABSTENCAO")
+                    + " / "
+                    + ai.get("groq", {}).get("decision", "AGUARDAR")
+                    + " ("
+                    + str(ai.get("groq", {}).get("latency_ms", 0))
                     + " ms)\nConsenso: "
                     + ai["consensus"]
                 )
@@ -1235,7 +1304,7 @@ class RootUI(BoxLayout):
             self.badge_color = [0.25, 0.95, 0.55, 1]
         self.ai_status = normalize_display_text(snapshot.get(
             "ai_status",
-            "Gemini: AGUARDAR\nOpenRouter: AGUARDAR\nConsenso: AGUARDAR",
+            "Gemini: AGUARDAR\nOpenRouter: AGUARDAR\nGroq: AGUARDAR\nConsenso: AGUARDAR",
         ))
         self._persist_session()
 

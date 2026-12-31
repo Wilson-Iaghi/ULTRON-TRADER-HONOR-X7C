@@ -8,7 +8,8 @@ class CredentialStoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             os.chmod(folder, 0o700)
             result = save_credentials(folder, "gem-test-123", "or-test-456")
-            self.assertEqual(result, {"gemini_configured": True, "openrouter_configured": True})
+            self.assertEqual(result, {"gemini_configured": True, "openrouter_configured": True,
+             "groq_configured": False})
             self.assertEqual(configured_status(folder), result)
             for filename, expected in (("gemini.env", "GEMINI_API_KEY=gem-test-123"),
                                        ("openrouter.env", "OPENROUTER_API_KEY=or-test-456")):
@@ -22,7 +23,8 @@ class CredentialStoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             save_credentials(folder, "gem-test-123", "")
             result = save_credentials(folder, "", "or-test-456")
-            self.assertEqual(result, {"gemini_configured": True, "openrouter_configured": True})
+            self.assertEqual(result, {"gemini_configured": True, "openrouter_configured": True,
+             "groq_configured": False})
 
     def test_reject_newline_injection(self):
         with tempfile.TemporaryDirectory() as folder:

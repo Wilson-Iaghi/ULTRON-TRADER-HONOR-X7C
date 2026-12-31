@@ -53,6 +53,8 @@ def main():
     from ultron.engine import UltronEngine
     from ultron.gemini_client import analyze as gemini_analyze
     from ultron.openrouter_client import analyze as openrouter_analyze
+    from ultron.groq_client import analyze as groq_analyze
+    from ultron.ai_history import append_history
     from ultron.service_runner import run_service_loop
 
     engine = UltronEngine(
@@ -66,8 +68,15 @@ def main():
             {"symbol": "PEPEUSDT", "price": snapshot.get("pepe_price"),
              "signal": snapshot.get("pepe_signal"),
              "scanner": snapshot.get("scanner", "")[:5000],
+             "indicators": snapshot.get("market_state"),
              "paper_only": True},
-            gemini_analyze, openrouter_analyze, timeout=35)
+            gemini_analyze, openrouter_analyze, timeout=35,
+            groq_provider=groq_analyze)
+        try:
+            append_history(os.path.join(
+                os.environ["ULTRON_CONFIG_DIR"], "ai_history.jsonl"), ai)
+        except Exception:
+            pass
         return (
             "Gemini: " + ai["gemini"].get("status", "ABSTENCAO")
             + " / " + ai["gemini"].get("decision", "AGUARDAR")
@@ -75,6 +84,9 @@ def main():
             "OpenRouter: " + ai["openrouter"].get("status", "ABSTENCAO")
             + " / " + ai["openrouter"].get("decision", "AGUARDAR")
             + " (" + str(ai["openrouter"].get("latency_ms", 0)) + " ms)\n"
+            "Groq: " + ai.get("groq", {}).get("status", "ABSTENCAO")
+            + " / " + ai.get("groq", {}).get("decision", "AGUARDAR")
+            + " (" + str(ai.get("groq", {}).get("latency_ms", 0)) + " ms)\n"
             "Consenso: " + ai["consensus"])
 
     lock = _acquire_wake_lock()

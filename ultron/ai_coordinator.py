@@ -1,4 +1,4 @@
-"""Orquestração paralela consultiva Gemini + OpenRouter; nunca libera operação."""
+"""Orquestração paralela consultiva Gemini + OpenRouter + Groq; nunca libera operação."""
 from concurrent.futures import ThreadPoolExecutor, wait
 from ultron.gemini_specialist import (FIELDS, classify_failure,
                                      opinion as specialist_opinion)
@@ -27,13 +27,18 @@ def _call(name, provider, snapshot, model):
 
 def coordinate(snapshot, gemini_provider, openrouter_provider,
                gemini_model="gemini", openrouter_model="openrouter",
-               timeout=40):
-    """Consulta ambos em paralelo com prazo global; falha/divergência = abstenção."""
-    providers = (
+               timeout=40, groq_provider=None,
+               groq_model="openai/gpt-oss-20b"):
+    """Consulta provedores em paralelo; falha/divergência = abstenção."""
+    providers = [
         ("gemini", gemini_provider, gemini_model),
         ("openrouter", openrouter_provider, openrouter_model),
-    )
-    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ultron-ai")
+    ]
+    if groq_provider is not None:
+        providers.append(("groq", groq_provider, groq_model))
+    providers = tuple(providers)
+    pool = ThreadPoolExecutor(max_workers=len(providers),
+                              thread_name_prefix="ultron-ai")
     futures = {name: pool.submit(_call, name, provider, snapshot, model)
                for name, provider, model in providers}
     done, pending = wait(futures.values(), timeout=timeout)
@@ -69,17 +74,22 @@ def coordinate(snapshot, gemini_provider, openrouter_provider,
             "latency_ms": int(timeout * 1000), "paper_only": True,
         }
     pool.shutdown(wait=False, cancel_futures=True)
-    gemini, openrouter = results["gemini"], results["openrouter"]
-    gd, od = gemini["decision"], openrouter["decision"]
-    if gd == "CONFIRMAR" and od == "CONFIRMAR":
+    decisions = [results[n]["decision"] for n, _, _ in providers]
+    confirms, rejects = decisions.count("CONFIRMAR"), decisions.count("REJEITAR")
+    if confirms >= 2 and rejects == 0:
         consensus = "CONSENSO_CONFIRMAR"
-    elif gd == "REJEITAR" and od == "REJEITAR":
+    elif rejects >= 2 and confirms == 0:
         consensus = "CONSENSO_REJEITAR"
+    elif confirms == 0 or rejects == 0:
+        consensus = "ABSTENCAO"
     else:
-        consensus = ("ABSTENCAO" if "AGUARDAR" in (gd, od)
-                     else "DIVERGENCIA")
-    return {
-        "consensus": consensus, "gemini": gemini, "openrouter": openrouter,
+        consensus = "DIVERGENCIA_OU_ABSTENCAO"
+    output = {
+        "consensus": consensus, "gemini": results["gemini"],
+        "openrouter": results["openrouter"],
         "paper_only": True, "execution_authority": False,
         "note": "Parecer consultivo; Sentinel e Risk mantêm veto soberano.",
     }
+    if "groq" in results:
+        output["groq"] = results["groq"]
+    return output

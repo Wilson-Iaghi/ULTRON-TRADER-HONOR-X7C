@@ -13,6 +13,10 @@ from ultron.sentinel import check as sentinel_check
 from ultron.veto_gate import decide as veto_decide
 from ultron.candle_quality import CandleError, validate_klines
 from ultron.market_network import MarketNetworkError, get_json
+from ultron.indicators import evaluate_market_state, format_dashboard
+from ultron.indicators.adx import adx_value
+from ultron.indicators.atr import atr_value
+from ultron.indicators.rsi import rsi_value
 
 # Trava no núcleo, não só na interface: este motor nunca envia ordem real.
 PAPER_ONLY = True
@@ -31,20 +35,12 @@ def ema(values, period):
     return out
 
 def rsi(values, period=14):
-    if len(values) < period + 1:
-        return 50.0
-    gains, losses = [], []
-    for i in range(1, len(values)):
-        diff = values[i] - values[i-1]
-        gains.append(max(diff, 0))
-        losses.append(max(-diff, 0))
-    avg_gain = sum(gains[-period:]) / period
-    avg_loss = sum(losses[-period:]) / period
-    if avg_loss == 0:
-        return 100.0 if avg_gain > 0 else 50.0
-    return 100 - 100 / (1 + avg_gain / avg_loss)
+    # RSI Wilder do módulo Fase 1; legado sem histórico = 50,
+    # MarketState trata ausência como veto fail-closed.
+    value = rsi_value(values, period)
+    return 50.0 if value is None else value
 
-def indicators(klines, drop_last=True):
+def indicators(klines, drop_last=True, indicator_config=None):
     # Ignore current unfinished candle (backtest passa só fechados).
     rows = klines[:-1] if drop_last else list(klines)
     import math as _math
@@ -60,24 +56,17 @@ def indicators(klines, drop_last=True):
     volumes = [float(x[5]) for x in rows]
     if len(closes) < 60:
         raise ValueError("Histórico insuficiente")
+    market_state = evaluate_market_state(rows, config=indicator_config)
     e9, e21 = ema(closes, 9), ema(closes, 21)
     macd_line = [a-b for a,b in zip(ema(closes,12), ema(closes,26))]
     macd_signal = ema(macd_line, 9)
-    delta = [highs[i]-lows[i] for i in range(len(closes))]
-    atr = sum(delta[-14:]) / 14
+    atr = atr_value(rows, 14)
+    if atr is None:
+        raise ValueError("ATR indisponível")
     avg20 = sum(volumes[-20:]) / 20
     r = rsi(closes)
-    # ADX approximation based on directional movement and true range.
-    plus, minus = 0.0, 0.0
-    for i in range(-14, 0):
-        up = highs[i] - highs[i-1]
-        down = lows[i-1] - lows[i]
-        plus += max(up, 0) if up > down else 0
-        minus += max(down, 0) if down > up else 0
-    tr_sum = sum(delta[-14:])
-    pdi = 100 * plus / tr_sum if tr_sum else 0
-    mdi = 100 * minus / tr_sum if tr_sum else 0
-    adx_approx = 100 * abs(pdi-mdi)/(pdi+mdi) if pdi+mdi else 0
+    adx_result = adx_value(rows, 14)
+    adx_approx = adx_result["adx"] if adx_result else 0.0
     mid = sum(closes[-20:]) / 20
     checks = [
         e9[-1] > e21[-1],
@@ -89,7 +78,14 @@ def indicators(klines, drop_last=True):
     ]
     return {
         "price": closes[-1], "atr": atr, "score": sum(checks),
-        "buy": all(checks), "rsi": r, "ema9": e9[-1], "ema21": e21[-1]
+        # Indicadores = filtro/veto adicional; nunca liberam entrada.
+        "buy": all(checks) and market_state["permissive"],
+        "rsi": r, "ema9": e9[-1], "ema21": e21[-1], "adx": adx_approx,
+        "ema200": market_state["indicators"]["ema200"]["value"],
+        "supertrend": market_state["indicators"]["supertrend"],
+        "market_state": market_state,
+        "indicators_text": format_dashboard(market_state),
+        "indicator_veto_reasons": market_state["veto_reasons"],
     }
 
 class UltronEngine:
@@ -97,7 +93,8 @@ class UltronEngine:
 
     def __init__(self, sentinel_fn=None, risk_fn=None, portfolio=None,
                  portfolio_path=None, ab_path=None, ab=None,
-                 opportunities_path=None, batch_size=30):
+                 opportunities_path=None, batch_size=30,
+                 indicator_config=None):
         # Injetáveis para teste; padrão é a camada de segurança real.
         self._sentinel_fn = sentinel_fn or sentinel_check
         self._risk_fn = risk_fn or size_position
@@ -131,6 +128,9 @@ class UltronEngine:
         self._prices = {}
         self._exchange_info = None
         self._exchange_info_at = 0.0
+        self.indicator_config = indicator_config
+        self.last_market_state = evaluate_market_state(
+            [], config=indicator_config)
         self.last_market_success_at = None  # epoch da última coleta válida
         self.last_network_error = None
 
@@ -208,6 +208,9 @@ class UltronEngine:
             "exposure_pct": exposure / equity * 100 if equity else 0.0,
             "cash_pct": cash / equity * 100 if equity else 0.0,
             "network": self.network_status(),
+            "indicators": self.last_market_state,
+            "market_state": self.last_market_state,
+            "indicators_text": format_dashboard(self.last_market_state),
             "ab": summary,
             "updated_at": updated_at,
             "risk": {
@@ -634,13 +637,14 @@ class UltronEngine:
             symbol, change = entry["symbol"], entry["change"]
             try:
                 klines = get_json("/api/v3/klines", {
-                    "symbol": symbol, "interval": "5m", "limit": 100
+                    "symbol": symbol, "interval": "5m", "limit": 300
                 }, sleep=time.sleep)
                 # Frescor pelo close_time do candle, não pelo relógio
                 # da coleta; antigo/futuro/gap/duplicado/OHLC ruim
                 # rejeita o símbolo neste ciclo (fail-closed).
                 closed = validate_klines(klines, now_ms=time.time() * 1000)
-                sig = indicators(klines)
+                sig = indicators(klines,
+                                 indicator_config=self.indicator_config)
             except CandleError:
                 rejected += 1
                 continue
@@ -657,6 +661,8 @@ class UltronEngine:
                         "spread_pct": entry["spread_pct"]})
             tag = "COMPRA" if sig["buy"] else f'{sig["score"]}/6'
             results.append((symbol, sig["price"], change, tag))
+            if symbol == "PEPEUSDT":
+                self.last_market_state = sig["market_state"]
             self._signals[symbol] = (closed, sig, change)
             self._signal_cache[symbol] = sig
             if symbol == "PEPEUSDT":
@@ -734,6 +740,9 @@ class UltronEngine:
             "prices": dict(self._prices),
             "universe": universe,
             "network": self.network_status(),
+            "indicators": dash["indicators"],
+            "market_state": dash["market_state"],
+            "indicators_text": dash["indicators_text"],
             "exposure": dash["exposure"],
             "exposure_pct": dash["exposure_pct"],
             "cash_pct": dash["cash_pct"],
