@@ -992,23 +992,26 @@ class RootUI(BoxLayout):
                     "paper_only": True,
                 }
                 ai = coordinate(
-                    ai_snapshot, gemini_analyze, openrouter_analyze, timeout=35
+                    ai_snapshot, gemini_analyze, openrouter_analyze,
+                    timeout=35,
+                    required_providers=("muse", "chatgpt", "gemini",
+                                        "openrouter", "groq"),
                 )
+                provider_lines = []
+                for provider_name in (
+                    "muse", "chatgpt", "gemini", "openrouter", "groq"
+                ):
+                    opinion = ai[provider_name]
+                    provider_lines.append(
+                        provider_name.upper() + ": "
+                        + opinion.get("status", "ABSTENCAO")
+                        + " / " + opinion.get("decision", "AGUARDAR")
+                        + " (" + str(opinion.get("latency_ms", 0)) + " ms)"
+                    )
                 snapshot["ai_status"] = (
-                    "Gemini: "
-                    + ai["gemini"].get("status", "ABSTENCAO")
-                    + " / "
-                    + ai["gemini"].get("decision", "AGUARDAR")
-                    + " ("
-                    + str(ai["gemini"].get("latency_ms", 0))
-                    + " ms)\nOpenRouter: "
-                    + ai["openrouter"].get("status", "ABSTENCAO")
-                    + " / "
-                    + ai["openrouter"].get("decision", "AGUARDAR")
-                    + " ("
-                    + str(ai["openrouter"].get("latency_ms", 0))
-                    + " ms)\nConsenso: "
-                    + ai["consensus"]
+                    "\\n".join(provider_lines)
+                    + "\\nConsenso: " + ai["consensus"]
+                    + "\\nAutoridade de execução: desativada"
                 )
                 if generation == self._generation:
                     Clock.schedule_once(lambda dt, s=snapshot: self._update_ui(s))
