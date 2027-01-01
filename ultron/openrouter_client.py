@@ -3,7 +3,10 @@ import json
 import os
 import time
 import urllib.error
+import ssl
 import urllib.request
+import certifi
+TLS_CONTEXT=ssl.create_default_context(cafile=certifi.where())
 
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl:free"
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -82,7 +85,7 @@ def analyze(snapshot, model_id=None, timeout=35, api_key=None):
                      "Content-Type": "application/json"},
             method="POST"
         )
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urllib.request.urlopen(request, timeout=timeout, context=TLS_CONTEXT) as response:
             body = json.loads(response.read().decode("utf-8"))
         choices = body.get("choices") or []
         if not choices:

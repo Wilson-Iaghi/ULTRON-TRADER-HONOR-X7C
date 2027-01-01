@@ -43,3 +43,5 @@ Atualizado em 2026-12-29.
 - FELIZ 2027 EQUIPE IAGHI: Wilson e Muse desejam saude e constancia a ChatGPT, Gemini, Groq e OpenRouter; mensagem em `bridge/inbox/2026-12-31-feliz-2027-equipe-iaghi.md`; ULTRON paper seguro, sem merge/master.
 
 - ALERTA 2027-01-01 ULTRON LAB 1.4.5 lado a lado: Wilson escolheu pacote diferente apos conflito de assinatura; nome ULTRON LAB, pacote org.ultron.honorx7c.ultronlab, relatorio `bridge/outbox/2027-01-01-ultron-lab-145-lado-a-lado-relatorio.md`; 162 testes PASS, APK debug compilado, paper only, sem merge/master, instalacao/validacao fisica pendente.
+
+- ALERTA 2027-01-01 ULTRON LAB 1.4.6 TLS: print Wilson mostrou brapi/BCB falha_rede; causa TLS sem certifi no cliente Multiativos, corrigido com certifi+User-Agent+erro http/tls/dns, Groq/OpenRouter idem; 164 testes PASS, APK LAB lado a lado compilado, relatorio `bridge/outbox/2027-01-01-ultron-lab-146-tls-multiativos-relatorio.md`; paper only, sem merge/master, validacao fisica pendente.

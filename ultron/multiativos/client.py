@@ -1,5 +1,10 @@
 """Cliente brapi somente leitura. Chave só local, nunca logada."""
-import json,urllib.parse,urllib.request
+import json,socket,ssl,urllib.error,urllib.parse,urllib.request
+try:
+ import certifi
+ TLS_CONTEXT=ssl.create_default_context(cafile=certifi.where())
+except Exception:
+ TLS_CONTEXT=ssl.create_default_context()
 from datetime import datetime,timezone,timedelta
 
 class MultiativosError(Exception):
@@ -9,12 +14,25 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args): raise MultiativosError("redirect_recusado")
 
 def _open_json(request,opener=None):
+    if not request.headers.get("User-agent"):
+        request.add_header("User-Agent","ULTRON-LAB-Android/1.4.6 paper-only")
+        request.add_header("Accept","application/json")
     try:
-        opener=opener or urllib.request.build_opener(_NoRedirect())
+        opener=opener or urllib.request.build_opener(_NoRedirect(),urllib.request.HTTPSHandler(context=TLS_CONTEXT))
         with opener.open(request,timeout=30) as response:
             return json.loads(response.read().decode("utf-8"))
     except MultiativosError: raise
-    except Exception as exc: raise MultiativosError("falha_rede_ou_resposta") from exc
+    except urllib.error.HTTPError as exc:
+        raise MultiativosError(f"http_{exc.code}") from exc
+    except Exception as exc:
+        reason=getattr(exc,"reason",exc)
+        if isinstance(reason,ssl.SSLError) or "certificate" in str(reason).lower():
+            raise MultiativosError("falha_tls") from exc
+        if isinstance(reason,socket.gaierror):
+            raise MultiativosError("sem_dns") from exc
+        if isinstance(reason,(TimeoutError,socket.timeout)):
+            raise MultiativosError("timeout") from exc
+        raise MultiativosError("falha_rede_ou_resposta") from exc
 
 class BrapiClient:
     def __init__(self,api_key="",opener=None,now=None):

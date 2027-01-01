@@ -1,5 +1,7 @@
 """Cliente Groq isolado e consultivo; saída não confiável, paper-only."""
-import json, os, time, urllib.request
+import json, os, ssl, time, urllib.request
+import certifi
+TLS_CONTEXT=ssl.create_default_context(cafile=certifi.where())
 DEFAULT_MODEL = "openai/gpt-oss-20b"
 API_URL = "https://api.groq.com/openai/v1/chat/completions"
 
@@ -39,7 +41,7 @@ def analyze(snapshot, model_id=None, timeout=35, api_key=None):
                   "Na dúvida AGUARDAR. Snapshot: " + safe_snapshot)
         payload = {"model":model,"messages":[{"role":"user","content":prompt}],"max_tokens":1200,"temperature":0.1,"response_format":{"type":"json_object"}}
         request = urllib.request.Request(API_URL, data=json.dumps(payload).encode(), headers={"Authorization":"Bearer "+key,"Content-Type":"application/json","User-Agent":"ULTRON-TRADER/1.0"}, method="POST")
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urllib.request.urlopen(request, timeout=timeout, context=TLS_CONTEXT) as response:
             body = json.loads(response.read().decode("utf-8"))
         choices = body.get("choices") or []
         if not choices or choices[0].get("finish_reason") != "stop": raise ValueError("resposta_incompleta")

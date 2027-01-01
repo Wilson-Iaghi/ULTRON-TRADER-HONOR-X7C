@@ -58,3 +58,18 @@ class MultiativosTest(unittest.TestCase):
         text=format_multiativos()
         self.assertIn("SOMENTE LEITURA",text); self.assertIn("VETO",text)
 if __name__=="__main__": unittest.main()
+
+class TlsFixTest(unittest.TestCase):
+    def test_user_agent_e_http_code(self):
+        import urllib.error,urllib.request
+        from ultron.multiativos.client import _open_json
+        seen={}
+        class O:
+            def open(self,req,timeout=30):
+                seen['ua']=req.headers.get('User-agent'); raise urllib.error.HTTPError(req.full_url,401,'x',{},None)
+        with self.assertRaises(MultiativosError) as cm:
+            _open_json(urllib.request.Request('https://brapi.dev/api/quote/PETR4'),O())
+        self.assertEqual(str(cm.exception),'http_401'); self.assertIn('ULTRON-LAB',seen['ua'])
+    def test_tls_context_certifi(self):
+        from ultron.multiativos import client
+        self.assertIsNotNone(client.TLS_CONTEXT)
