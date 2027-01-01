@@ -34,7 +34,7 @@ Branch feature/honor-dashboard-keyboard-fix remota estava em 1.1.5; lab em 1.4.2
 | Chamada real no APK | BLOCKED | exige chave real no aparelho |
 | Validação física Xiaomi/Honor | BLOCKED | layout, histórico, serviço |
 | Backtest/ablation Fase 1 | BLOCKED | eficácia não concluída |
-| Trava diária | FAIL | segue 100% coleta temporária (DAILY_LOSS_LIMIT=1.0), divergência vs regra 15%, aguardando decisão Wilson |
+| Trava diária | PASS — decisão confirmada | Wilson confirmou em 31/12/2026 manter temporariamente DAILY_LOSS_LIMIT=1.0 (100%) nas carteiras A/B exclusivamente para Paper Trading e coleta de informações. Não reduzir para 15% nem alterar sem nova autorização. Demais controles permanecem inalterados. |
 
 ## Comparação antes/depois
 Antes: Gemini+OpenRouter, sem Groq, sem indicadores Fase 1, sem histórico unificado. Depois: 3 provedores consultivos, histórico, MarketState com veto por indicador.
@@ -42,13 +42,16 @@ Antes: Gemini+OpenRouter, sem Groq, sem indicadores Fase 1, sem histórico unifi
 ## Segurança e gerenciamento de risco
 Paper trading, nenhuma ordem real, nenhuma chave Binance, Sentinel/Risk soberanos fail-closed, IA/indicador não libera entrada sozinho, Monte Carlo desativado, sem merge/master, limites A/B preservados exceto trava diária divergente acima.
 
+## Decisão de Wilson — trava diária de coleta
+Em 31/12/2026, Wilson confirmou que prefere manter o limite diário temporário em 100% da referência do dia nas carteiras A e B para testes e coleta de informações, exclusivamente em Paper Trading. A configuração é intencional nesta fase e não deve ser tratada como erro nem reduzida para 15% sem nova autorização explícita. Esta decisão não altera os demais limites ou controles de risco. Sentinel e Risk Manager permanecem soberanos e fail-closed.
+
 ## Pendências
-- Wilson decidir trava diária 15% vs coleta 100% paper.
-- Compilar APK (Actions na lab) e validar físico Xiaomi/Honor.
-- Backtest/ablation antes de concluir eficácia.
+- Compilar APK (Actions na lab) e validar fisicamente no Xiaomi/Honor.
+- Executar chamadas reais controladas dos provedores, distinguindo-as dos testes mock.
+- Backtest/ablation antes de concluir eficácia dos indicadores.
 
 ## Próximas etapas
 APK 1.4.3, instalação por Wilson, prints, chamada real provedores, backtest.
 
 ## Conclusão
-IMPLEMENTADA, MAS NÃO VALIDADA
+IMPLEMENTADA, MAS NÃO VALIDADA. A trava diária em 100% está confirmada por Wilson como configuração temporária de coleta em Paper Trading, não como falha.
