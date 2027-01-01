@@ -37,3 +37,5 @@ Atualizado em 2026-12-29.
 - ALERTA 2026-12-31 para ChatGPT/equipe: ler e providenciar `bridge/inbox/2026-12-31-ultron-multiativos-conectores-alerta-chatgpt.md` (conectores brapi/BCB/FRED, MVP Multiativos, paper only, sem merge/master).
 - ALERTA 2026-12-31 para ChatGPT/equipe: relatório técnico Multiativos em `bridge/outbox/2026-12-31-ultron-multiativos-proposta-tecnica-relatorio.md` aguardando revisão ChatGPT/Gemini e decisão expressa de Wilson antes de qualquer implementação (paper only, sem merge/master, sem código nesta etapa).
 - ALERTA 2026-12-31 Fase 1 Multiativos: Wilson autorizou scanner leitura B3/ETF na lab 1.4.4; relatório `bridge/outbox/2026-12-31-ultron-multiativos-fase1-scanner-relatorio.md`; paper/leitura only, sem merge/master, validação física pendente.
+
+- ALERTA 2026-12-31 Dashboard classico 1.4.5: Wilson autorizou voltar ao visual da imagem na lab; relatorio `bridge/outbox/2026-12-31-dashboard-classico-relatorio.md`; 160 testes PASS, APK debug compilado, paper only, sem merge/master, validacao fisica pendente.

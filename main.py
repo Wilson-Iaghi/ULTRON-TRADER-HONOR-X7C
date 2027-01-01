@@ -39,9 +39,11 @@ from ultron.multiativos.dashboard import format_multiativos
 from kivy.utils import platform as kivy_platform
 
 
-# Dashboard roxo Iaghi (modelo do app Java), dados reais do motor.
-# Radar/Smart Money/DEX Trending ainda nao tem modulo neste app:
-# as abas mostram estado honesto, sem numero inventado.
+# Dashboard classico roxo Iaghi da imagem inicial, dados reais do motor.
+# Reorganizacao visual: motor A/B, Money Manager, Central Multi-IA,
+# indicadores e Multiativos preservados em secoes acessiveis.
+# Radar aponta para Oportunidades; Smart Money/DEX sem modulo mostram
+# estado honesto, sem numero inventado.
 KV = """
 <WrapLabel@Label>:
     size_hint_y: None
@@ -188,24 +190,24 @@ KV = """
                 cols: 2
                 spacing: dp(6)
                 size_hint_y: None
-                height: root.card_height * 3 + dp(12)
+                height: root.card_height * 2 + dp(6)
                 InfoCard:
                     height: root.card_height
                     CardTitle:
-                        text: "CAIXA A+B SIMULADO"
+                        text: "SALDO SIMULADO A+B"
                     CardValue:
-                        text: root.cash
+                        text: root.equity
                 InfoCard:
                     height: root.card_height
                     CardTitle:
-                        text: "PNL DO DIA A+B"
+                        text: "PNL DO DIA"
                     CardValue:
                         text: root.pnl_day
                         color: root.pnl_color
                 InfoCard:
                     height: root.card_height
                     CardTitle:
-                        text: "POSIÇÕES A/B"
+                        text: "POSIÇÃO"
                     Label:
                         text: root.position_text
                         color: (1, 1, 1, 1)
@@ -220,30 +222,6 @@ KV = """
                         text: "ATUALIZADO"
                     CardValue:
                         text: root.updated_at
-                InfoCard:
-                    height: root.card_height
-                    CardTitle:
-                        text: "PATRIMÔNIO A+B"
-                    CardValue:
-                        text: root.equity
-                InfoCard:
-                    height: root.card_height
-                    CardTitle:
-                        text: "CARTEIRAS A/B"
-                    Label:
-                        text: root.pepe_price
-                        color: (0.30, 0.85, 0.90, 1)
-                        bold: True
-                        font_size: "14sp"
-                        halign: "left"
-                        text_size: self.size
-                    Label:
-                        text: root.pepe_signal
-                        color: (0.88, 0.85, 0.96, 1)
-                        font_size: "12sp"
-                        halign: "left"
-                        text_size: self.size
-
             BoxLayout:
                 orientation: "vertical"
                 size_hint_y: None
@@ -277,31 +255,25 @@ KV = """
                 bold: True
                 on_release: root.retry()
 
-            BoxLayout:
-                size_hint_y: None
-                height: dp(48)
-                spacing: dp(8)
-                Button:
-                    text: "INICIAR"
-                    bold: True
-                    on_release: root.start_bot()
-                    background_normal: ""
-                    background_color: (0.38, 0.16, 0.78, 1)
-                Button:
-                    text: "PAUSAR"
-                    bold: True
-                    on_release: root.stop_bot()
-                    background_normal: ""
-                    background_color: (0.55, 0.14, 0.30, 1)
-
             Button:
                 text: "Exportar diário da simulação"
                 size_hint_y: None
-                height: dp(46)
+                height: dp(54)
                 bold: True
+                font_size: "15sp"
                 background_normal: ""
-                background_color: (0.20, 0.45, 0.75, 1)
+                background_color: (0.45, 0.20, 0.85, 1)
                 on_release: root.export_diary()
+
+            Button:
+                text: root.monitor_label
+                size_hint_y: None
+                height: dp(54)
+                bold: True
+                font_size: "15sp"
+                background_normal: ""
+                background_color: (0.38, 0.16, 0.78, 1) if root.running else (0.16, 0.55, 0.65, 1)
+                on_release: root.toggle_monitoring()
 
             Button:
                 text: root.entries_label
@@ -317,29 +289,47 @@ KV = """
                 size_hint_y: None
                 height: root.tab_grid_height
                 TabButton:
-                    text: "Scanner"
+                    text: "Mercados"
                     background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "mercados" else (0.13, 0.10, 0.24, 1)
                     on_release: root.select_tab("mercados")
                 TabButton:
-                    text: "Oportunidades"
-                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "oportunidades" else (0.13, 0.10, 0.24, 1)
-                    on_release: root.select_tab("oportunidades")
+                    text: "Radar"
+                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "radar" else (0.13, 0.10, 0.24, 1)
+                    on_release: root.select_tab("radar")
                 TabButton:
-                    text: "Operações"
-                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "operacoes" else (0.13, 0.10, 0.24, 1)
-                    on_release: root.select_tab("operacoes")
+                    text: "Smart Money"
+                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "smart" else (0.13, 0.10, 0.24, 1)
+                    on_release: root.select_tab("smart")
                 TabButton:
-                    text: "Histórico"
-                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "historico" else (0.13, 0.10, 0.24, 1)
-                    on_release: root.select_tab("historico")
-                TabButton:
-                    text: "Money Manager"
-                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "money" else (0.13, 0.10, 0.24, 1)
-                    on_release: root.select_tab("money")
+                    text: "DEX Trending"
+                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "dex" else (0.13, 0.10, 0.24, 1)
+                    on_release: root.select_tab("dex")
                 TabButton:
                     text: "ULTRON IA"
                     background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "ia" else (0.13, 0.10, 0.24, 1)
                     on_release: root.select_tab("ia")
+                TabButton:
+                    text: "Multiativos"
+                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "multiativos" else (0.13, 0.10, 0.24, 1)
+                    on_release: root.select_tab("multiativos")
+
+            GridLayout:
+                cols: 3
+                spacing: dp(6)
+                size_hint_y: None
+                height: dp(42)
+                TabButton:
+                    text: "Carteiras A/B"
+                    background_color: (0.13, 0.10, 0.24, 1)
+                    on_release: root.select_tab("operacoes")
+                TabButton:
+                    text: "Money Manager"
+                    background_color: (0.13, 0.10, 0.24, 1)
+                    on_release: root.select_tab("money")
+                TabButton:
+                    text: "Indicadores"
+                    background_color: (0.13, 0.10, 0.24, 1)
+                    on_release: root.select_tab("indicadores")
 
             BoxLayout:
                 id: tab_panel
@@ -367,6 +357,32 @@ KV = """
                     font_size: "14sp"
                 WrapLabel:
                     text: root.tab_text
+                    color: (0.88, 0.85, 0.96, 1)
+                    font_size: "12sp"
+
+            SectionTitle:
+                id: sec_risco
+                text: "RISCO E VARREDURA  •  SIMULAÇÃO"
+
+            BoxLayout:
+                orientation: "vertical"
+                size_hint_y: None
+                height: self.minimum_height
+                padding: dp(10)
+                canvas.before:
+                    Color:
+                        rgba: (0.11, 0.07, 0.20, 1)
+                    RoundedRectangle:
+                        pos: self.pos
+                        size: self.size
+                        radius: [dp(10)]
+                    Color:
+                        rgba: (0.45, 0.25, 0.85, 0.55)
+                    Line:
+                        rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
+                        width: 1
+                WrapLabel:
+                    text: root.risk_text
                     color: (0.88, 0.85, 0.96, 1)
                     font_size: "12sp"
 
@@ -429,32 +445,6 @@ KV = """
                         width: 1
                 WrapLabel:
                     text: root.opportunities_text
-                    color: (0.88, 0.85, 0.96, 1)
-                    font_size: "12sp"
-
-            SectionTitle:
-                id: sec_risco
-                text: "RISCO E VARREDURA  •  SIMULAÇÃO"
-
-            BoxLayout:
-                orientation: "vertical"
-                size_hint_y: None
-                height: self.minimum_height
-                padding: dp(10)
-                canvas.before:
-                    Color:
-                        rgba: (0.11, 0.07, 0.20, 1)
-                    RoundedRectangle:
-                        pos: self.pos
-                        size: self.size
-                        radius: [dp(10)]
-                    Color:
-                        rgba: (0.45, 0.25, 0.85, 0.55)
-                    Line:
-                        rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
-                        width: 1
-                WrapLabel:
-                    text: root.risk_text
                     color: (0.88, 0.85, 0.96, 1)
                     font_size: "12sp"
 
@@ -708,7 +698,7 @@ TAB_CONTENT = {
     "mercados": (
         "Scanner global Binance",
         "Scanner multimoedas real logo abaixo, com dados públicos da "
-        "Binance. Toque em INICIAR para analisar os mercados. "
+        "Binance. Toque em Iniciar monitoramento para analisar os mercados. "
         "Entradas simuladas multi-asset nas carteiras A/B, nos pares "
         "Spot USDT elegíveis do ranking, com caixa de entradas logo "
         "abaixo. COMPRA no scanner só vira operação se passar pelo "
@@ -737,6 +727,32 @@ TAB_CONTENT = {
         "módulo libera entrada, muda risco ou envia ordem real. "
         "Masaniello é simulador, sem integração ao Risk Manager.",
     ),
+    "radar": (
+        "Radar",
+        "Radar classico ligado a Caixa de Oportunidades logo abaixo: "
+        "moedas analisadas, plano simulado, estado e justificativa. "
+        "Nenhum sinal libera entrada sem Sentinel e Risk.",
+    ),
+    "smart": (
+        "Smart Money",
+        "Smart Money ainda nao tem modulo neste app. Estado honesto, "
+        "sem numero inventado e sem influencia em entradas simuladas.",
+    ),
+    "dex": (
+        "DEX Trending",
+        "DEX Trending ainda nao tem modulo neste app. Estado honesto, "
+        "sem numero inventado e sem influencia em entradas simuladas.",
+    ),
+    "multiativos": (
+        "Multiativos B3/ETF",
+        "Scanner Multiativos Fase 1 somente leitura na secao propria "
+        "abaixo, isolado das carteiras cripto A/B e sem ordem real.",
+    ),
+    "indicadores": (
+        "Indicadores Fase 1",
+        "SuperTrend, RSI, EMA200, ADX e ATR consultivos na secao "
+        "propria abaixo. Indicador nao libera entrada simulada.",
+    ),
     "ia": (
         "ULTRON IA",
         "Gemini + OpenRouter + Groq consultivos, sem autoridade de execução. "
@@ -755,13 +771,13 @@ class RootUI(BoxLayout):
     updated_at = StringProperty("—")
     pepe_price = StringProperty("Aguardando")
     pepe_signal = StringProperty("Aguardando")
-    scanner_text = StringProperty("Toque em INICIAR para analisar os mercados.")
+    scanner_text = StringProperty("Toque em Iniciar monitoramento para analisar os mercados.")
     status = StringProperty("Paper Trading ativo. Nenhuma ordem real será enviada.")
     ai_status = StringProperty(
         "Gemini: NÃO CONFIGURADO\nOpenRouter: NÃO CONFIGURADO\n"
         "Groq: NÃO CONFIGURADO\nConsenso: AGUARDAR"
     )
-    state_badge = StringProperty("• Pausado — toque em INICIAR")
+    state_badge = StringProperty("• Pausado — toque em Iniciar monitoramento")
     badge_color = ListProperty([0.78, 0.72, 0.92, 1])
     error_text = StringProperty("")
     error_detail = StringProperty("")
@@ -776,6 +792,7 @@ class RootUI(BoxLayout):
         "Indicadores Fase 1 aguardando primeira coleta.")
     multiativos_text = StringProperty(format_multiativos())
     entries_label = StringProperty("PAUSAR ENTRADAS (MODO HÍBRIDO)")
+    monitor_label = StringProperty("Iniciar monitoramento")
     key_status = StringProperty("")
     running = BooleanProperty(False)
     page_padding = NumericProperty(10)
@@ -840,7 +857,7 @@ class RootUI(BoxLayout):
             self.updated_at = data["updated_at"]
             self.state_badge = (
                 "• Pausado — última atualização salva às "
-                + data["updated_at"] + "; toque em INICIAR")
+                + data["updated_at"] + "; toque em Iniciar monitoramento")
         if data.get("status"):
             self.status = normalize_display_text(data["status"])
 
@@ -873,6 +890,7 @@ class RootUI(BoxLayout):
             self._update_ui(snap)
         if state["desired_running"]:
             self.running = True
+            self.monitor_label = "Pausar monitoramento"
             self.state_badge = "• Monitorando em segundo plano"
             self.badge_color = [0.25, 0.95, 0.55, 1]
             self.status = (
@@ -900,6 +918,7 @@ class RootUI(BoxLayout):
             self._update_ui(snap)
         if state["desired_running"] and not self.running:
             self.running = True
+            self.monitor_label = "Pausar monitoramento"
             self.state_badge = "• Monitorando em segundo plano"
             self.badge_color = [0.25, 0.95, 0.55, 1]
 
@@ -1024,8 +1043,10 @@ class RootUI(BoxLayout):
         risk = dash.get("risk") or {}
         if risk:
             self.risk_text = normalize_display_text(
-                "Carteiras paper A e B, 50 USDT cada  •  Spot público, "
-                "sem chaves e sem ordens reais.\n"
+                "Capital inicial 50 USDT por carteira A/B  •  Spot + "
+                "Futures apenas informativo  •  sem chaves e sem ordens. "
+                "Risco padrao A 0,5% (backtest); B ate 2% no modo "
+                "comparativo.\n"
                 "A: risco até 0,5%/operação, teto agregado 10%  •  "
                 "B: até 2%/operação, teto agregado 20%\n"
                 "Até 10 posições por carteira  •  valor máximo de "
@@ -1081,6 +1102,11 @@ class RootUI(BoxLayout):
         self.tab_text = normalize_display_text(tab_text)
         target = {
             "mercados": "sec_mercados",
+            "radar": "sec_oportunidades",
+            "smart": "tab_panel",
+            "dex": "tab_panel",
+            "multiativos": "sec_multiativos",
+            "indicadores": "sec_indicadores",
             "oportunidades": "sec_oportunidades",
             "operacoes": "sec_historico",
             "historico": "sec_historico",
@@ -1216,10 +1242,17 @@ class RootUI(BoxLayout):
         )
 
     # ---------- loop de varredura ----------
+    def toggle_monitoring(self):
+        if self.running:
+            self.stop_bot()
+        else:
+            self.start_bot()
+
     def start_bot(self):
         if self.running:
             return
         self.running = True
+        self.monitor_label = "Pausar monitoramento"
         self._generation += 1
         generation = self._generation
         self.error_text = ""
@@ -1245,10 +1278,11 @@ class RootUI(BoxLayout):
 
     def stop_bot(self):
         if not self.running:
-            self.state_badge = "• Pausado — toque em INICIAR"
+            self.state_badge = "• Pausado — toque em Iniciar monitoramento"
             self.badge_color = [0.78, 0.72, 0.92, 1]
             return
         self.running = False
+        self.monitor_label = "Iniciar monitoramento"
         self._generation += 1
         update_runtime(self.base_dir, desired_running=False,
                        generation=self._generation)
