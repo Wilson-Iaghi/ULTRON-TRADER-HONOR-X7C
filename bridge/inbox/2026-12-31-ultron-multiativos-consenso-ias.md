@@ -22,3 +22,7 @@ Pareceres: Groq aprovação com correções; OpenRouter reprova escopo amplo, ap
 
 ## Cortar agora
 Todos ativos de uma vez, ADX obrigatório, P/VP no scanner, tempo real pago, ordem real/corretora.
+
+## Telegram 2026-12-31
+Fontes: TraderEB Finance melhor B3; MT4 Indicator Free/Biblioteca só conceitos texto, descartar compilados/cracked/grid/martingale/sinais/binárias.
+Estratégias: scanner rompimento regressão+ATR multi-símbolo fechamento; concordância multi-TF SuperTrend reteste; BOS/OB/FVG definição rígida; ORB 2R WIN/WDO líquidos 1 tentativa/dia; FIIs DY qualidade + P/VP filtro calibrar; risco ~1% tamanho pelo stop halt diário/semanal teto correlacionado; backtest R drawdown walk-forward custos/slippage B3.
