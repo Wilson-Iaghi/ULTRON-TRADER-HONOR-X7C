@@ -22,7 +22,7 @@ from ultron.openrouter_client import analyze as openrouter_analyze
 from ultron.groq_client import analyze as groq_analyze
 from ultron.ai_history import append_history
 from ultron.credentials import (PLAINTEXT_WARNING, delete_credentials,
-                                save_credentials, masked_status)
+                                save_credentials, masked_status, read_credential)
 from ultron.ab_trading import format_ab
 from ultron.opportunities import format_opportunities
 from ultron.money_manager import format_money_manager
@@ -31,6 +31,11 @@ from ultron.session_state import (
 from ultron.layout_text import normalize_display_text, responsive_metrics
 from ultron.market_network import MarketNetworkError, backoff_seconds
 from ultron.runtime_state import cycle_lock, load_runtime, update_runtime
+from ultron.multiativos.client import BrapiClient
+from ultron.multiativos.cache import JsonCache
+from ultron.multiativos.scanner import scan_universe
+from ultron.multiativos.macro import macro_snapshot
+from ultron.multiativos.dashboard import format_multiativos
 from kivy.utils import platform as kivy_platform
 
 
@@ -533,6 +538,40 @@ KV = """
                     font_size: "12sp"
 
             SectionTitle:
+                id: sec_multiativos
+                text: "MULTIATIVOS B3/ETF  •  SOMENTE LEITURA"
+
+            BoxLayout:
+                orientation: "vertical"
+                size_hint_y: None
+                height: self.minimum_height
+                padding: dp(10)
+                spacing: dp(8)
+                canvas.before:
+                    Color:
+                        rgba: (0.11, 0.07, 0.20, 1)
+                    RoundedRectangle:
+                        pos: self.pos
+                        size: self.size
+                        radius: [dp(10)]
+                    Color:
+                        rgba: (0.45, 0.25, 0.85, 0.55)
+                    Line:
+                        rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
+                        width: 1
+                WrapLabel:
+                    text: root.multiativos_text
+                    color: (0.90, 0.88, 0.97, 1)
+                    font_size: "12sp"
+                Button:
+                    text: "ATUALIZAR MULTIATIVOS (LEITURA)"
+                    size_hint_y: None
+                    height: dp(44)
+                    background_normal: ""
+                    background_color: (0.25, 0.18, 0.45, 1)
+                    on_release: root.refresh_multiativos()
+
+            SectionTitle:
                 id: sec_ia
                 text: "CENTRAL MULTI-IA  •  CONSULTIVA"
 
@@ -611,13 +650,39 @@ KV = """
                 padding: dp(12), dp(13)
                 on_focus: root.ensure_visible(self) if self.focus else root.autosave_pending_keys()
 
+            TextInput:
+                id: brapi_key
+                hint_text: "Chave brapi Multiativos (opcional)"
+                password: True
+                multiline: False
+                use_bubble: True
+                use_handles: True
+                write_tab: False
+                size_hint_y: None
+                height: dp(48)
+                padding: dp(12), dp(13)
+                on_focus: root.ensure_visible(self) if self.focus else root.autosave_pending_keys()
+
+            TextInput:
+                id: fred_key
+                hint_text: "Chave FRED macro (opcional)"
+                password: True
+                multiline: False
+                use_bubble: True
+                use_handles: True
+                write_tab: False
+                size_hint_y: None
+                height: dp(48)
+                padding: dp(12), dp(13)
+                on_focus: root.ensure_visible(self) if self.focus else root.autosave_pending_keys()
+
             Button:
                 text: "SALVAR CHAVES NO CELULAR"
                 size_hint_y: None
                 height: dp(46)
                 background_normal: ""
                 background_color: (0.25, 0.18, 0.45, 1)
-                on_release: root.save_provider_keys(gemini_key.text, openrouter_key.text, groq_key.text)
+                on_release: root.save_provider_keys(gemini_key.text, openrouter_key.text, groq_key.text, brapi_key.text, fred_key.text)
 
             Button:
                 text: "APAGAR CHAVES DESTE APARELHO"
@@ -709,6 +774,7 @@ class RootUI(BoxLayout):
     money_text = StringProperty("Carregando Money Manager...")
     indicators_text = StringProperty(
         "Indicadores Fase 1 aguardando primeira coleta.")
+    multiativos_text = StringProperty(format_multiativos())
     entries_label = StringProperty("PAUSAR ENTRADAS (MODO HÍBRIDO)")
     key_status = StringProperty("")
     running = BooleanProperty(False)
@@ -1042,7 +1108,9 @@ class RootUI(BoxLayout):
         self.key_status = (
             label("Gemini", state["gemini"]) + "\n"
             + label("OpenRouter", state["openrouter"]) + "\n"
-            + label("Groq", state["groq"]))
+            + label("Groq", state["groq"]) + "\n"
+            + label("brapi", state["brapi"]) + "\n"
+            + label("FRED", state["fred"]))
         self.status = (
             "Chaves locais: Gemini "
             + ("configurada" if state["gemini"]["configured"] else "ausente")
@@ -1051,18 +1119,23 @@ class RootUI(BoxLayout):
                else "ausente")
             + " | Groq "
             + ("configurada" if state["groq"]["configured"] else "ausente")
+            + " | brapi "
+            + ("configurada" if state["brapi"]["configured"] else "ausente")
+            + " | FRED "
+            + ("configurada" if state["fred"]["configured"] else "ausente")
             + ". Campos vazios preservam chaves salvas.")
 
-    def save_provider_keys(self, gemini_key, openrouter_key, groq_key=""):
+    def save_provider_keys(self, gemini_key, openrouter_key, groq_key="", brapi_key="", fred_key=""):
         if (not gemini_key.strip() and not openrouter_key.strip()
-                and not groq_key.strip()):
+                and not groq_key.strip() and not brapi_key.strip()
+                and not fred_key.strip()):
             self._refresh_key_status()
             self.status = (
                 "Nenhuma chave nova digitada; as já salvas foram mantidas.")
             return
         try:
             save_credentials(self.config_dir, gemini_key, openrouter_key,
-                             groq_key)
+                             groq_key, brapi_key, fred_key)
         except Exception as exc:
             self.status = (
                 "Não foi possível salvar as chaves ("
@@ -1072,6 +1145,8 @@ class RootUI(BoxLayout):
         self.ids.gemini_key.text = ""
         self.ids.openrouter_key.text = ""
         self.ids.groq_key.text = ""
+        self.ids.brapi_key.text = ""
+        self.ids.fred_key.text = ""
         self._refresh_key_status()
         self.status = (
             "Chaves salvas e confirmadas no armazenamento privado do "
@@ -1088,6 +1163,8 @@ class RootUI(BoxLayout):
         self.ids.gemini_key.text = ""
         self.ids.openrouter_key.text = ""
         self.ids.groq_key.text = ""
+        self.ids.brapi_key.text = ""
+        self.ids.fred_key.text = ""
         self._refresh_key_status()
         self.status = ("Chaves apagadas deste aparelho. " + PLAINTEXT_WARNING)
         self._persist_session()
@@ -1097,10 +1174,27 @@ class RootUI(BoxLayout):
             gemini = self.ids.gemini_key.text
             openrouter = self.ids.openrouter_key.text
             groq = self.ids.groq_key.text
+            brapi = self.ids.brapi_key.text
+            fred = self.ids.fred_key.text
         except Exception:
             return
-        if gemini.strip() or openrouter.strip() or groq.strip():
-            self.save_provider_keys(gemini, openrouter, groq)
+        if (gemini.strip() or openrouter.strip() or groq.strip()
+                or brapi.strip() or fred.strip()):
+            self.save_provider_keys(gemini, openrouter, groq, brapi, fred)
+
+    def refresh_multiativos(self):
+        self.multiativos_text = "Atualizando Multiativos B3/ETF (somente leitura)..."
+        def work():
+            try:
+                client = BrapiClient(read_credential(self.config_dir, "BRAPI_API_KEY"))
+                cache = JsonCache(os.path.join(self.base_dir, "multiativos_cache.json"))
+                scan = scan_universe(client, cache=cache)
+                macro = macro_snapshot(read_credential(self.config_dir, "FRED_API_KEY"))
+                text = format_multiativos(scan, macro)
+            except Exception as exc:
+                text = format_multiativos() + "\nVETO: " + type(exc).__name__
+            Clock.schedule_once(lambda *_: setattr(self, "multiativos_text", normalize_display_text(text)))
+        threading.Thread(target=work, daemon=True).start()
 
     # ---------- exportar diário ----------
     def export_diary(self):

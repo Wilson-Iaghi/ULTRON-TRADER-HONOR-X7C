@@ -23,7 +23,9 @@ PLAINTEXT_WARNING = (
 _META = "credentials_meta.json"
 _FILES = {"GEMINI_API_KEY": "gemini.env",
           "OPENROUTER_API_KEY": "openrouter.env",
-          "GROQ_API_KEY": "groq.env"}
+          "GROQ_API_KEY": "groq.env",
+          "BRAPI_API_KEY": "brapi.env",
+          "FRED_API_KEY": "fred.env"}
 
 
 def _read(path, name):
@@ -100,10 +102,12 @@ def _save_meta(config_dir, meta):
             os.unlink(tmp)
 
 
-def save_credentials(config_dir, gemini_key="", openrouter_key="", groq_key=""):
+def save_credentials(config_dir, gemini_key="", openrouter_key="", groq_key="", brapi_key="", fred_key=""):
     values = {"GEMINI_API_KEY": gemini_key.strip(),
               "OPENROUTER_API_KEY": openrouter_key.strip(),
-              "GROQ_API_KEY": groq_key.strip()}
+              "GROQ_API_KEY": groq_key.strip(),
+              "BRAPI_API_KEY": brapi_key.strip(),
+              "FRED_API_KEY": fred_key.strip()}
     if any("\n" in v or "\r" in v for v in values.values()):
         raise ValueError("chave inválida")
     os.makedirs(config_dir, mode=0o700, exist_ok=True)
@@ -141,6 +145,12 @@ def configured_status(config_dir):
         "groq_configured": bool(_read(
             os.path.join(config_dir, _FILES["GROQ_API_KEY"]),
             "GROQ_API_KEY")),
+        "brapi_configured": bool(_read(
+            os.path.join(config_dir, _FILES["BRAPI_API_KEY"]),
+            "BRAPI_API_KEY")),
+        "fred_configured": bool(_read(
+            os.path.join(config_dir, _FILES["FRED_API_KEY"]),
+            "FRED_API_KEY")),
     }
 
 
@@ -150,7 +160,9 @@ def masked_status(config_dir):
     out = {}
     for label, name in (("gemini", "GEMINI_API_KEY"),
                         ("openrouter", "OPENROUTER_API_KEY"),
-                        ("groq", "GROQ_API_KEY")):
+                        ("groq", "GROQ_API_KEY"),
+                        ("brapi", "BRAPI_API_KEY"),
+                        ("fred", "FRED_API_KEY")):
         path = os.path.join(config_dir, _FILES[name])
         configured = bool(_read(path, name))
         # Arquivo existe mas não lê/formato inválido = ERRO, não AUSENTE.
@@ -175,7 +187,9 @@ def delete_credentials(config_dir, which=None):
     names = list(_FILES) if which is None else [
         {"gemini": "GEMINI_API_KEY",
          "openrouter": "OPENROUTER_API_KEY",
-          "groq": "GROQ_API_KEY"}.get(which, which)]
+          "groq": "GROQ_API_KEY",
+         "brapi": "BRAPI_API_KEY",
+         "fred": "FRED_API_KEY"}.get(which, which)]
     meta = _load_meta(config_dir)
     for name in names:
         if name not in _FILES:
@@ -196,3 +210,10 @@ def delete_credentials(config_dir, which=None):
                 pass
         _fsync_dir(config_dir)
     return masked_status(config_dir)
+
+
+def read_credential(config_dir, name):
+    """Uso interno do app; nunca devolver para UI/log."""
+    if name not in _FILES:
+        raise ValueError("provedor desconhecido")
+    return _read(os.path.join(config_dir, _FILES[name]), name)
