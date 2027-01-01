@@ -61,11 +61,28 @@ class DashboardTabsTests(unittest.TestCase):
             self.assertNotIn(marker, MAIN)
             self.assertNotIn(marker, SPEC)
 
+    def test_botoes_sem_camada_invisivel_de_aba_inativa(self):
+        # Regressao 1.4.7/1.4.8: pagina inativa height=0/disabled
+        # mantinha filhos em tamanho cheio sobre a tela e widget
+        # disabled que colide consome o toque no Kivy, bloqueando
+        # todos os botoes. So a pagina ativa fica na arvore.
+        self.assertNotIn("disabled: root.active_tab", MAIN)
+        self.assertNotIn('else dp(0)\n                opacity: 1 if root.active_tab', MAIN)
+        self.assertIn("def _sync_tab_pages(self):", MAIN)
+        self.assertIn("def on_active_tab(self, *_args):", MAIN)
+        self.assertIn("remove_widget(widget)", MAIN)
+        self.assertIn("content.add_widget(active, index=1)", MAIN)
+        for handler in ("root.toggle_monitoring()",
+                        "root.refresh_multiativos()",
+                        "root.export_diary()",
+                        "root.save_provider_keys("):
+            self.assertIn(handler, MAIN)
+
     def test_paper_risco_e_tls_preservados(self):
         self.assertIn("nenhuma ordem real", MAIN)
         self.assertIn("Sentinel e Risk", MAIN)
         self.assertIn("certifi", SPEC)
-        self.assertIn("version = 1.4.8", SPEC)
+        self.assertIn("version = 1.4.9", SPEC)
         self.assertIn("package.name = ultronlab", SPEC)
 
 

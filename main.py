@@ -237,9 +237,7 @@ KV = """
                 orientation: "vertical"
                 spacing: dp(8)
                 size_hint_y: None
-                height: self.minimum_height if root.active_tab == "inicio" else dp(0)
-                opacity: 1 if root.active_tab == "inicio" else 0
-                disabled: root.active_tab != "inicio"
+                height: self.minimum_height
                 ExplainLabel:
                     text: "Visão geral do paper trading e controle do monitoramento. Nenhuma ordem real é enviada."
                 Label:
@@ -358,9 +356,7 @@ KV = """
                 orientation: "vertical"
                 spacing: dp(8)
                 size_hint_y: None
-                height: self.minimum_height if root.active_tab == "cripto" else dp(0)
-                opacity: 1 if root.active_tab == "cripto" else 0
-                disabled: root.active_tab != "cripto"
+                height: self.minimum_height
                 ExplainLabel:
                     text: "Scanner, oportunidades, carteiras A/B, Money Manager e indicadores. Sinal não libera entrada sem Sentinel e Risk."
                 GridLayout:
@@ -557,9 +553,7 @@ KV = """
                 orientation: "vertical"
                 spacing: dp(8)
                 size_hint_y: None
-                height: self.minimum_height if root.active_tab == "multiativos" else dp(0)
-                opacity: 1 if root.active_tab == "multiativos" else 0
-                disabled: root.active_tab != "multiativos"
+                height: self.minimum_height
                 ExplainLabel:
                     text: "B3/ETF somente leitura, isolado do cripto. Sem chave, sem dado ou dado vencido: VETO."
                 SectionTitle:
@@ -601,9 +595,7 @@ KV = """
                 orientation: "vertical"
                 spacing: dp(8)
                 size_hint_y: None
-                height: self.minimum_height if root.active_tab == "ia" else dp(0)
-                opacity: 1 if root.active_tab == "ia" else 0
-                disabled: root.active_tab != "ia"
+                height: self.minimum_height
                 ExplainLabel:
                     text: "Parecer consultivo das IAs. AGUARDAR bloqueia por segurança; IA não executa nem contorna veto."
                 SectionTitle:
@@ -637,9 +629,7 @@ KV = """
                 orientation: "vertical"
                 spacing: dp(8)
                 size_hint_y: None
-                height: self.minimum_height if root.active_tab == "risco" else dp(0)
-                opacity: 1 if root.active_tab == "risco" else 0
-                disabled: root.active_tab != "risco"
+                height: self.minimum_height
                 ExplainLabel:
                     text: "Limites vigentes explicados. Esta aba não altera risco; Sentinel e Risk podem vetar qualquer entrada simulada."
                 SectionTitle:
@@ -673,9 +663,7 @@ KV = """
                 orientation: "vertical"
                 spacing: dp(8)
                 size_hint_y: None
-                height: self.minimum_height if root.active_tab == "relatorios" else dp(0)
-                opacity: 1 if root.active_tab == "relatorios" else 0
-                disabled: root.active_tab != "relatorios"
+                height: self.minimum_height
                 ExplainLabel:
                     text: "Diário da simulação sem chaves e status do aparelho. Automatizado não é validação física."
                 SectionTitle:
@@ -700,9 +688,7 @@ KV = """
                 orientation: "vertical"
                 spacing: dp(8)
                 size_hint_y: None
-                height: self.minimum_height if root.active_tab == "config" else dp(0)
-                opacity: 1 if root.active_tab == "config" else 0
-                disabled: root.active_tab != "config"
+                height: self.minimum_height
                 ExplainLabel:
                     text: "Cole cada chave uma vez. Ela fica registrada só neste aparelho, mascarada; campo vazio preserva a salva."
                 SectionTitle:
@@ -948,6 +934,7 @@ class RootUI(BoxLayout):
             format_opportunities(self.engine.opportunities.snapshot()))
         self._refresh_history()
         self._restore_session()
+        self._sync_tab_pages()
         self._last_runtime_cycle = None
         self._restore_runtime()
         Clock.schedule_interval(self._poll_runtime, 2)
@@ -1211,6 +1198,38 @@ class RootUI(BoxLayout):
         Clock.schedule_once(_scroll, 0.65)
 
     # ---------- abas ----------
+    def on_active_tab(self, *_args):
+        self._sync_tab_pages()
+
+    def _sync_tab_pages(self):
+        """Só a página ativa fica na árvore de widgets.
+
+        Bug 1.4.7/1.4.8: página inativa com height=0/disabled mantinha
+        os filhos em tamanho cheio transbordando sobre a tela; no Kivy,
+        widget disabled que colide com o toque consome o evento
+        (Widget.on_touch_down retorna True), então nenhum botão
+        respondia. Remover as inativas elimina a camada invisível;
+        ids e valores (ex.: campos de chave) são preservados nos
+        widgets destacados e voltam ao reanexar.
+        """
+        ids = getattr(self, "ids", None)
+        if not ids or "page_content" not in ids:
+            return
+        content = ids.page_content
+        pages = {}
+        for name in ("inicio", "cripto", "multiativos", "ia", "risco",
+                     "config", "relatorios"):
+            widget = ids.get("tab_" + name)
+            if widget is not None:
+                pages[name] = widget
+                if widget.parent is not None:
+                    widget.parent.remove_widget(widget)
+        active = pages.get(self.active_tab) or pages.get("inicio")
+        if active is not None:
+            # index=1: antes do keyboard_spacer (children[0]) na ordem
+            # visual do GridLayout.
+            content.add_widget(active, index=1)
+
     def select_tab(self, name):
         """Abas principais modernas + atalhos clássicos do Cripto.
 
