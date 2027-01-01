@@ -35,3 +35,4 @@ Atualizado em 2026-12-29.
   no motor/Bridge/SQLite/backups, sem APK nesta etapa.
 
 - ALERTA 2026-12-31 para ChatGPT/equipe: ler e providenciar `bridge/inbox/2026-12-31-ultron-multiativos-conectores-alerta-chatgpt.md` (conectores brapi/BCB/FRED, MVP Multiativos, paper only, sem merge/master).
+- ALERTA 2026-12-31 para ChatGPT/equipe: relatório técnico Multiativos em `bridge/outbox/2026-12-31-ultron-multiativos-proposta-tecnica-relatorio.md` aguardando revisão ChatGPT/Gemini e decisão expressa de Wilson antes de qualquer implementação (paper only, sem merge/master, sem código nesta etapa).
