@@ -36,12 +36,14 @@ from ultron.multiativos.cache import JsonCache
 from ultron.multiativos.scanner import scan_universe
 from ultron.multiativos.macro import macro_snapshot
 from ultron.multiativos.dashboard import format_multiativos
+from ultron.dashboard_tabs import TAB_DEFS, normalize_tab, tab_content
 from kivy.utils import platform as kivy_platform
 
 
-# Dashboard classico roxo Iaghi da imagem inicial, dados reais do motor.
-# Reorganizacao visual: motor A/B, Money Manager, Central Multi-IA,
-# indicadores e Multiativos preservados em secoes acessiveis.
+# Dashboard moderno em abas (Início/Cripto/Multiativos/IA/Risco/
+# Config/Relatórios), visual roxo Iaghi e dados reais do motor.
+# Reorganização visual: motor A/B, Money Manager, Central Multi-IA,
+# indicadores e Multiativos preservados, cada caixa na sua aba.
 # Radar aponta para Oportunidades; Smart Money/DEX sem modulo mostram
 # estado honesto, sem numero inventado.
 KV = """
@@ -105,6 +107,10 @@ KV = """
     font_size: "12sp"
     bold: True
 
+<ExplainLabel@WrapLabel>:
+    color: (0.82, 0.78, 0.94, 1)
+    font_size: "12sp"
+
 <RootUI>:
     orientation: "vertical"
     padding: root.page_padding
@@ -162,174 +168,40 @@ KV = """
                 font_size: "11sp"
                 color: (0.78, 0.72, 0.92, 1)
 
-            Label:
-                text: root.state_badge
-                color: root.badge_color
-                bold: True
-                font_size: "13sp"
-                size_hint_y: None
-                height: max(dp(34), self.texture_size[1] + dp(14))
-                halign: "left"
-                valign: "middle"
-                text_size: self.width - dp(24), None
-                padding: dp(12), 0
-                canvas.before:
-                    Color:
-                        rgba: (0.11, 0.07, 0.20, 1)
-                    RoundedRectangle:
-                        pos: self.pos
-                        size: self.size
-                        radius: [dp(17)]
-                    Color:
-                        rgba: (0.45, 0.25, 0.85, 0.55)
-                    Line:
-                        rounded_rectangle: (self.x, self.y, self.width, self.height, dp(17))
-                        width: 1
-
             GridLayout:
-                cols: 2
+                cols: 4
                 spacing: dp(6)
                 size_hint_y: None
-                height: root.card_height * 2 + dp(6)
-                InfoCard:
-                    height: root.card_height
-                    CardTitle:
-                        text: "SALDO SIMULADO A+B"
-                    CardValue:
-                        text: root.equity
-                InfoCard:
-                    height: root.card_height
-                    CardTitle:
-                        text: "PNL DO DIA"
-                    CardValue:
-                        text: root.pnl_day
-                        color: root.pnl_color
-                InfoCard:
-                    height: root.card_height
-                    CardTitle:
-                        text: "POSIÇÃO"
-                    Label:
-                        text: root.position_text
-                        color: (1, 1, 1, 1)
-                        bold: True
-                        font_size: "12sp"
-                        halign: "left"
-                        valign: "top"
-                        text_size: self.size
-                InfoCard:
-                    height: root.card_height
-                    CardTitle:
-                        text: "ATUALIZADO"
-                    CardValue:
-                        text: root.updated_at
-            BoxLayout:
-                orientation: "vertical"
-                size_hint_y: None
-                height: self.minimum_height if root.error_text else dp(0)
-                opacity: 1 if root.error_text else 0
-                padding: dp(10)
-                spacing: dp(4)
-                canvas.before:
-                    Color:
-                        rgba: (0.28, 0.08, 0.14, 1)
-                    RoundedRectangle:
-                        pos: self.pos
-                        size: self.size
-                        radius: [dp(10)]
-                WrapLabel:
-                    text: root.error_text
-                    color: (1, 0.85, 0.85, 1)
-                    font_size: "12sp"
-                WrapLabel:
-                    text: root.error_detail
-                    color: (0.85, 0.70, 0.72, 1)
-                    font_size: "10sp"
-
-            Button:
-                text: "TENTAR NOVAMENTE"
-                size_hint_y: None
-                height: dp(46) if root.error_text else dp(0)
-                opacity: 1 if root.error_text else 0
-                background_normal: ""
-                background_color: (0.45, 0.20, 0.85, 1)
-                bold: True
-                on_release: root.retry()
-
-            Button:
-                text: "Exportar diário da simulação"
-                size_hint_y: None
-                height: dp(54)
-                bold: True
-                font_size: "15sp"
-                background_normal: ""
-                background_color: (0.45, 0.20, 0.85, 1)
-                on_release: root.export_diary()
-
-            Button:
-                text: root.monitor_label
-                size_hint_y: None
-                height: dp(54)
-                bold: True
-                font_size: "15sp"
-                background_normal: ""
-                background_color: (0.38, 0.16, 0.78, 1) if root.running else (0.16, 0.55, 0.65, 1)
-                on_release: root.toggle_monitoring()
-
-            Button:
-                text: root.entries_label
-                size_hint_y: None
-                height: dp(42)
-                background_normal: ""
-                background_color: (0.35, 0.22, 0.55, 1)
-                on_release: root.toggle_entries()
-
-            GridLayout:
-                cols: 3
-                spacing: dp(6)
-                size_hint_y: None
-                height: root.tab_grid_height
+                height: dp(94)
                 TabButton:
-                    text: "Mercados"
-                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "mercados" else (0.13, 0.10, 0.24, 1)
-                    on_release: root.select_tab("mercados")
+                    text: "Início"
+                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "inicio" else (0.13, 0.10, 0.24, 1)
+                    on_release: root.select_tab("inicio")
                 TabButton:
-                    text: "Radar"
-                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "radar" else (0.13, 0.10, 0.24, 1)
-                    on_release: root.select_tab("radar")
-                TabButton:
-                    text: "Smart Money"
-                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "smart" else (0.13, 0.10, 0.24, 1)
-                    on_release: root.select_tab("smart")
-                TabButton:
-                    text: "DEX Trending"
-                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "dex" else (0.13, 0.10, 0.24, 1)
-                    on_release: root.select_tab("dex")
-                TabButton:
-                    text: "ULTRON IA"
-                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "ia" else (0.13, 0.10, 0.24, 1)
-                    on_release: root.select_tab("ia")
+                    text: "Cripto"
+                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "cripto" else (0.13, 0.10, 0.24, 1)
+                    on_release: root.select_tab("cripto")
                 TabButton:
                     text: "Multiativos"
                     background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "multiativos" else (0.13, 0.10, 0.24, 1)
                     on_release: root.select_tab("multiativos")
-
-            GridLayout:
-                cols: 3
-                spacing: dp(6)
-                size_hint_y: None
-                height: dp(42)
                 TabButton:
-                    text: "Carteiras A/B"
-                    background_color: (0.13, 0.10, 0.24, 1)
-                    on_release: root.select_tab("operacoes")
+                    text: "IA"
+                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "ia" else (0.13, 0.10, 0.24, 1)
+                    on_release: root.select_tab("ia")
                 TabButton:
-                    text: "Money Manager"
-                    background_color: (0.13, 0.10, 0.24, 1)
-                    on_release: root.select_tab("money")
+                    text: "Risco"
+                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "risco" else (0.13, 0.10, 0.24, 1)
+                    on_release: root.select_tab("risco")
                 TabButton:
-                    text: "Indicadores"
-                    background_color: (0.13, 0.10, 0.24, 1)
-                    on_release: root.select_tab("indicadores")
+                    text: "Config"
+                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "config" else (0.13, 0.10, 0.24, 1)
+                    on_release: root.select_tab("config")
+                TabButton:
+                    text: "Relatórios"
+                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "relatorios" else (0.13, 0.10, 0.24, 1)
+                    on_release: root.select_tab("relatorios")
+                Widget:
 
             BoxLayout:
                 id: tab_panel
@@ -360,332 +232,573 @@ KV = """
                     color: (0.88, 0.85, 0.96, 1)
                     font_size: "12sp"
 
-            SectionTitle:
-                id: sec_risco
-                text: "RISCO E VARREDURA  •  SIMULAÇÃO"
-
             BoxLayout:
+                id: tab_inicio
                 orientation: "vertical"
-                size_hint_y: None
-                height: self.minimum_height
-                padding: dp(10)
-                canvas.before:
-                    Color:
-                        rgba: (0.11, 0.07, 0.20, 1)
-                    RoundedRectangle:
-                        pos: self.pos
-                        size: self.size
-                        radius: [dp(10)]
-                    Color:
-                        rgba: (0.45, 0.25, 0.85, 0.55)
-                    Line:
-                        rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
-                        width: 1
-                WrapLabel:
-                    text: root.risk_text
-                    color: (0.88, 0.85, 0.96, 1)
-                    font_size: "12sp"
-
-            SectionTitle:
-                id: sec_mercados
-                text: "SCANNER MULTIMOEDAS"
-
-            BoxLayout:
-                orientation: "vertical"
-                size_hint_y: None
-                height: root.scanner_height
-                padding: dp(8)
-                canvas.before:
-                    Color:
-                        rgba: (0.11, 0.07, 0.20, 1)
-                    RoundedRectangle:
-                        pos: self.pos
-                        size: self.size
-                        radius: [dp(10)]
-                    Color:
-                        rgba: (0.45, 0.25, 0.85, 0.55)
-                    Line:
-                        rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
-                        width: 1
-                ScrollView:
-                    do_scroll_x: True
-                    do_scroll_y: True
-                    scroll_y: 1
-                    Label:
-                        text: root.scanner_text
-                        markup: True
-                        size_hint: None, None
-                        size: max(self.texture_size[0], self.parent.width), self.texture_size[1]
-                        text_size: self.width, None
-                        halign: "left"
-                        valign: "top"
-                        color: (0.90, 0.88, 0.97, 1)
-                        font_size: "13sp"
-
-            SectionTitle:
-                id: sec_oportunidades
-                text: "CAIXA DE OPORTUNIDADES  •  SIMULAÇÃO"
-
-            BoxLayout:
-                orientation: "vertical"
-                size_hint_y: None
-                height: self.minimum_height
-                padding: dp(10)
-                canvas.before:
-                    Color:
-                        rgba: (0.11, 0.07, 0.20, 1)
-                    RoundedRectangle:
-                        pos: self.pos
-                        size: self.size
-                        radius: [dp(10)]
-                    Color:
-                        rgba: (0.45, 0.25, 0.85, 0.55)
-                    Line:
-                        rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
-                        width: 1
-                WrapLabel:
-                    text: root.opportunities_text
-                    color: (0.88, 0.85, 0.96, 1)
-                    font_size: "12sp"
-
-            SectionTitle:
-                id: sec_historico
-                text: "CAIXA DE ENTRADAS A/B  •  SIMULAÇÃO"
-
-            BoxLayout:
-                orientation: "vertical"
-                size_hint_y: None
-                height: self.minimum_height
-                padding: dp(10)
-                canvas.before:
-                    Color:
-                        rgba: (0.11, 0.07, 0.20, 1)
-                    RoundedRectangle:
-                        pos: self.pos
-                        size: self.size
-                        radius: [dp(10)]
-                    Color:
-                        rgba: (0.45, 0.25, 0.85, 0.55)
-                    Line:
-                        rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
-                        width: 1
-                WrapLabel:
-                    text: root.history_text
-                    color: (0.90, 0.88, 0.97, 1)
-                    font_size: "12sp"
-
-            SectionTitle:
-                id: sec_money
-                text: "MONEY MANAGER  •  FOREX / HARRIS / MASANIELLO"
-
-            BoxLayout:
-                orientation: "vertical"
-                size_hint_y: None
-                height: self.minimum_height
-                padding: dp(10)
-                canvas.before:
-                    Color:
-                        rgba: (0.11, 0.07, 0.20, 1)
-                    RoundedRectangle:
-                        pos: self.pos
-                        size: self.size
-                        radius: [dp(10)]
-                    Color:
-                        rgba: (0.45, 0.25, 0.85, 0.55)
-                    Line:
-                        rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
-                        width: 1
-                WrapLabel:
-                    text: root.money_text
-                    color: (0.90, 0.88, 0.97, 1)
-                    font_size: "12sp"
-
-
-            SectionTitle:
-                id: sec_indicadores
-                text: "INDICADORES FASE 1  •  CONSULTIVOS"
-
-            BoxLayout:
-                orientation: "vertical"
-                size_hint_y: None
-                height: self.minimum_height
-                padding: dp(10)
-                canvas.before:
-                    Color:
-                        rgba: (0.11, 0.07, 0.20, 1)
-                    RoundedRectangle:
-                        pos: self.pos
-                        size: self.size
-                        radius: [dp(10)]
-                    Color:
-                        rgba: (0.45, 0.25, 0.85, 0.55)
-                    Line:
-                        rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
-                        width: 1
-                WrapLabel:
-                    text: root.indicators_text
-                    color: (0.90, 0.88, 0.97, 1)
-                    font_size: "12sp"
-
-            SectionTitle:
-                id: sec_multiativos
-                text: "MULTIATIVOS B3/ETF  •  SOMENTE LEITURA"
-
-            BoxLayout:
-                orientation: "vertical"
-                size_hint_y: None
-                height: self.minimum_height
-                padding: dp(10)
                 spacing: dp(8)
-                canvas.before:
-                    Color:
-                        rgba: (0.11, 0.07, 0.20, 1)
-                    RoundedRectangle:
-                        pos: self.pos
-                        size: self.size
-                        radius: [dp(10)]
-                    Color:
-                        rgba: (0.45, 0.25, 0.85, 0.55)
-                    Line:
-                        rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
-                        width: 1
-                WrapLabel:
-                    text: root.multiativos_text
-                    color: (0.90, 0.88, 0.97, 1)
-                    font_size: "12sp"
-                Button:
-                    text: "ATUALIZAR MULTIATIVOS (LEITURA)"
+                size_hint_y: None
+                height: self.minimum_height if root.active_tab == "inicio" else dp(0)
+                opacity: 1 if root.active_tab == "inicio" else 0
+                disabled: root.active_tab != "inicio"
+                ExplainLabel:
+                    text: "Visão geral do paper trading e controle do monitoramento. Nenhuma ordem real é enviada."
+                Label:
+                    text: root.state_badge
+                    color: root.badge_color
+                    bold: True
+                    font_size: "13sp"
                     size_hint_y: None
-                    height: dp(44)
+                    height: max(dp(34), self.texture_size[1] + dp(14))
+                    halign: "left"
+                    valign: "middle"
+                    text_size: self.width - dp(24), None
+                    padding: dp(12), 0
+                    canvas.before:
+                        Color:
+                            rgba: (0.11, 0.07, 0.20, 1)
+                        RoundedRectangle:
+                            pos: self.pos
+                            size: self.size
+                            radius: [dp(17)]
+                        Color:
+                            rgba: (0.45, 0.25, 0.85, 0.55)
+                        Line:
+                            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(17))
+                            width: 1
+
+                GridLayout:
+                    cols: 2
+                    spacing: dp(6)
+                    size_hint_y: None
+                    height: root.card_height * 2 + dp(6)
+                    InfoCard:
+                        height: root.card_height
+                        CardTitle:
+                            text: "SALDO SIMULADO A+B"
+                        CardValue:
+                            text: root.equity
+                    InfoCard:
+                        height: root.card_height
+                        CardTitle:
+                            text: "PNL DO DIA"
+                        CardValue:
+                            text: root.pnl_day
+                            color: root.pnl_color
+                    InfoCard:
+                        height: root.card_height
+                        CardTitle:
+                            text: "POSIÇÃO"
+                        Label:
+                            text: root.position_text
+                            color: (1, 1, 1, 1)
+                            bold: True
+                            font_size: "12sp"
+                            halign: "left"
+                            valign: "top"
+                            text_size: self.size
+                    InfoCard:
+                        height: root.card_height
+                        CardTitle:
+                            text: "ATUALIZADO"
+                        CardValue:
+                            text: root.updated_at
+                BoxLayout:
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height if root.error_text else dp(0)
+                    opacity: 1 if root.error_text else 0
+                    padding: dp(10)
+                    spacing: dp(4)
+                    canvas.before:
+                        Color:
+                            rgba: (0.28, 0.08, 0.14, 1)
+                        RoundedRectangle:
+                            pos: self.pos
+                            size: self.size
+                            radius: [dp(10)]
+                    WrapLabel:
+                        text: root.error_text
+                        color: (1, 0.85, 0.85, 1)
+                        font_size: "12sp"
+                    WrapLabel:
+                        text: root.error_detail
+                        color: (0.85, 0.70, 0.72, 1)
+                        font_size: "10sp"
+
+                Button:
+                    text: "TENTAR NOVAMENTE"
+                    size_hint_y: None
+                    height: dp(46) if root.error_text else dp(0)
+                    opacity: 1 if root.error_text else 0
+                    background_normal: ""
+                    background_color: (0.45, 0.20, 0.85, 1)
+                    bold: True
+                    on_release: root.retry()
+
+                Button:
+                    text: root.monitor_label
+                    size_hint_y: None
+                    height: dp(54)
+                    bold: True
+                    font_size: "15sp"
+                    background_normal: ""
+                    background_color: (0.38, 0.16, 0.78, 1) if root.running else (0.16, 0.55, 0.65, 1)
+                    on_release: root.toggle_monitoring()
+
+                Button:
+                    text: root.entries_label
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: (0.35, 0.22, 0.55, 1)
+                    on_release: root.toggle_entries()
+
+            BoxLayout:
+                id: tab_cripto
+                orientation: "vertical"
+                spacing: dp(8)
+                size_hint_y: None
+                height: self.minimum_height if root.active_tab == "cripto" else dp(0)
+                opacity: 1 if root.active_tab == "cripto" else 0
+                disabled: root.active_tab != "cripto"
+                ExplainLabel:
+                    text: "Scanner, oportunidades, carteiras A/B, Money Manager e indicadores. Sinal não libera entrada sem Sentinel e Risk."
+                GridLayout:
+                    cols: 3
+                    spacing: dp(6)
+                    size_hint_y: None
+                    height: root.tab_grid_height
+                    TabButton:
+                        text: "Mercados"
+                        background_color: (0.45, 0.20, 0.85, 1) if root.active_subtab == "mercados" else (0.13, 0.10, 0.24, 1)
+                        on_release: root.select_tab("mercados")
+                    TabButton:
+                        text: "Radar"
+                        background_color: (0.45, 0.20, 0.85, 1) if root.active_subtab == "radar" else (0.13, 0.10, 0.24, 1)
+                        on_release: root.select_tab("radar")
+                    TabButton:
+                        text: "Smart Money"
+                        background_color: (0.45, 0.20, 0.85, 1) if root.active_subtab == "smart" else (0.13, 0.10, 0.24, 1)
+                        on_release: root.select_tab("smart")
+                    TabButton:
+                        text: "DEX Trending"
+                        background_color: (0.45, 0.20, 0.85, 1) if root.active_subtab == "dex" else (0.13, 0.10, 0.24, 1)
+                        on_release: root.select_tab("dex")
+                    TabButton:
+                        text: "ULTRON IA"
+                        background_color: (0.45, 0.20, 0.85, 1) if root.active_subtab == "ia" else (0.13, 0.10, 0.24, 1)
+                        on_release: root.select_tab("ia")
+                    TabButton:
+                        text: "Multiativos"
+                        background_color: (0.45, 0.20, 0.85, 1) if root.active_subtab == "multiativos" else (0.13, 0.10, 0.24, 1)
+                        on_release: root.select_tab("multiativos")
+
+                GridLayout:
+                    cols: 3
+                    spacing: dp(6)
+                    size_hint_y: None
+                    height: dp(42)
+                    TabButton:
+                        text: "Carteiras A/B"
+                        background_color: (0.13, 0.10, 0.24, 1)
+                        on_release: root.select_tab("operacoes")
+                    TabButton:
+                        text: "Money Manager"
+                        background_color: (0.13, 0.10, 0.24, 1)
+                        on_release: root.select_tab("money")
+                    TabButton:
+                        text: "Indicadores"
+                        background_color: (0.13, 0.10, 0.24, 1)
+                        on_release: root.select_tab("indicadores")
+
+                SectionTitle:
+                    id: sec_mercados
+                    text: "SCANNER MULTIMOEDAS"
+
+                BoxLayout:
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: root.scanner_height
+                    padding: dp(8)
+                    canvas.before:
+                        Color:
+                            rgba: (0.11, 0.07, 0.20, 1)
+                        RoundedRectangle:
+                            pos: self.pos
+                            size: self.size
+                            radius: [dp(10)]
+                        Color:
+                            rgba: (0.45, 0.25, 0.85, 0.55)
+                        Line:
+                            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
+                            width: 1
+                    ScrollView:
+                        do_scroll_x: True
+                        do_scroll_y: True
+                        scroll_y: 1
+                        Label:
+                            text: root.scanner_text
+                            markup: True
+                            size_hint: None, None
+                            size: max(self.texture_size[0], self.parent.width), self.texture_size[1]
+                            text_size: self.width, None
+                            halign: "left"
+                            valign: "top"
+                            color: (0.90, 0.88, 0.97, 1)
+                            font_size: "13sp"
+
+                SectionTitle:
+                    id: sec_oportunidades
+                    text: "CAIXA DE OPORTUNIDADES  •  SIMULAÇÃO"
+
+                BoxLayout:
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height
+                    padding: dp(10)
+                    canvas.before:
+                        Color:
+                            rgba: (0.11, 0.07, 0.20, 1)
+                        RoundedRectangle:
+                            pos: self.pos
+                            size: self.size
+                            radius: [dp(10)]
+                        Color:
+                            rgba: (0.45, 0.25, 0.85, 0.55)
+                        Line:
+                            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
+                            width: 1
+                    WrapLabel:
+                        text: root.opportunities_text
+                        color: (0.88, 0.85, 0.96, 1)
+                        font_size: "12sp"
+
+                SectionTitle:
+                    id: sec_historico
+                    text: "CAIXA DE ENTRADAS A/B  •  SIMULAÇÃO"
+
+                BoxLayout:
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height
+                    padding: dp(10)
+                    canvas.before:
+                        Color:
+                            rgba: (0.11, 0.07, 0.20, 1)
+                        RoundedRectangle:
+                            pos: self.pos
+                            size: self.size
+                            radius: [dp(10)]
+                        Color:
+                            rgba: (0.45, 0.25, 0.85, 0.55)
+                        Line:
+                            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
+                            width: 1
+                    WrapLabel:
+                        text: root.history_text
+                        color: (0.90, 0.88, 0.97, 1)
+                        font_size: "12sp"
+
+                SectionTitle:
+                    id: sec_money
+                    text: "MONEY MANAGER  •  FOREX / HARRIS / MASANIELLO"
+
+                BoxLayout:
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height
+                    padding: dp(10)
+                    canvas.before:
+                        Color:
+                            rgba: (0.11, 0.07, 0.20, 1)
+                        RoundedRectangle:
+                            pos: self.pos
+                            size: self.size
+                            radius: [dp(10)]
+                        Color:
+                            rgba: (0.45, 0.25, 0.85, 0.55)
+                        Line:
+                            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
+                            width: 1
+                    WrapLabel:
+                        text: root.money_text
+                        color: (0.90, 0.88, 0.97, 1)
+                        font_size: "12sp"
+
+
+                SectionTitle:
+                    id: sec_indicadores
+                    text: "INDICADORES FASE 1  •  CONSULTIVOS"
+
+                BoxLayout:
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height
+                    padding: dp(10)
+                    canvas.before:
+                        Color:
+                            rgba: (0.11, 0.07, 0.20, 1)
+                        RoundedRectangle:
+                            pos: self.pos
+                            size: self.size
+                            radius: [dp(10)]
+                        Color:
+                            rgba: (0.45, 0.25, 0.85, 0.55)
+                        Line:
+                            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
+                            width: 1
+                    WrapLabel:
+                        text: root.indicators_text
+                        color: (0.90, 0.88, 0.97, 1)
+                        font_size: "12sp"
+
+            BoxLayout:
+                id: tab_multiativos
+                orientation: "vertical"
+                spacing: dp(8)
+                size_hint_y: None
+                height: self.minimum_height if root.active_tab == "multiativos" else dp(0)
+                opacity: 1 if root.active_tab == "multiativos" else 0
+                disabled: root.active_tab != "multiativos"
+                ExplainLabel:
+                    text: "B3/ETF somente leitura, isolado do cripto. Sem chave, sem dado ou dado vencido: VETO."
+                SectionTitle:
+                    id: sec_multiativos
+                    text: "MULTIATIVOS B3/ETF  •  SOMENTE LEITURA"
+
+                BoxLayout:
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height
+                    padding: dp(10)
+                    spacing: dp(8)
+                    canvas.before:
+                        Color:
+                            rgba: (0.11, 0.07, 0.20, 1)
+                        RoundedRectangle:
+                            pos: self.pos
+                            size: self.size
+                            radius: [dp(10)]
+                        Color:
+                            rgba: (0.45, 0.25, 0.85, 0.55)
+                        Line:
+                            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
+                            width: 1
+                    WrapLabel:
+                        text: root.multiativos_text
+                        color: (0.90, 0.88, 0.97, 1)
+                        font_size: "12sp"
+                    Button:
+                        text: "ATUALIZAR MULTIATIVOS (LEITURA)"
+                        size_hint_y: None
+                        height: dp(44)
+                        background_normal: ""
+                        background_color: (0.25, 0.18, 0.45, 1)
+                        on_release: root.refresh_multiativos()
+
+            BoxLayout:
+                id: tab_ia
+                orientation: "vertical"
+                spacing: dp(8)
+                size_hint_y: None
+                height: self.minimum_height if root.active_tab == "ia" else dp(0)
+                opacity: 1 if root.active_tab == "ia" else 0
+                disabled: root.active_tab != "ia"
+                ExplainLabel:
+                    text: "Parecer consultivo das IAs. AGUARDAR bloqueia por segurança; IA não executa nem contorna veto."
+                SectionTitle:
+                    id: sec_ia
+                    text: "CENTRAL MULTI-IA  •  CONSULTIVA"
+
+                BoxLayout:
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height
+                    padding: dp(10)
+                    canvas.before:
+                        Color:
+                            rgba: (0.11, 0.07, 0.20, 1)
+                        RoundedRectangle:
+                            pos: self.pos
+                            size: self.size
+                            radius: [dp(10)]
+                        Color:
+                            rgba: (0.45, 0.25, 0.85, 0.55)
+                        Line:
+                            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
+                            width: 1
+                    WrapLabel:
+                        text: root.ai_status
+                        color: (0.90, 0.88, 0.97, 1)
+                        font_size: "12sp"
+
+            BoxLayout:
+                id: tab_risco
+                orientation: "vertical"
+                spacing: dp(8)
+                size_hint_y: None
+                height: self.minimum_height if root.active_tab == "risco" else dp(0)
+                opacity: 1 if root.active_tab == "risco" else 0
+                disabled: root.active_tab != "risco"
+                ExplainLabel:
+                    text: "Limites vigentes explicados. Esta aba não altera risco; Sentinel e Risk podem vetar qualquer entrada simulada."
+                SectionTitle:
+                    id: sec_risco
+                    text: "RISCO E VARREDURA  •  SIMULAÇÃO"
+
+                BoxLayout:
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height
+                    padding: dp(10)
+                    canvas.before:
+                        Color:
+                            rgba: (0.11, 0.07, 0.20, 1)
+                        RoundedRectangle:
+                            pos: self.pos
+                            size: self.size
+                            radius: [dp(10)]
+                        Color:
+                            rgba: (0.45, 0.25, 0.85, 0.55)
+                        Line:
+                            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
+                            width: 1
+                    WrapLabel:
+                        text: root.risk_text
+                        color: (0.88, 0.85, 0.96, 1)
+                        font_size: "12sp"
+
+            BoxLayout:
+                id: tab_relatorios
+                orientation: "vertical"
+                spacing: dp(8)
+                size_hint_y: None
+                height: self.minimum_height if root.active_tab == "relatorios" else dp(0)
+                opacity: 1 if root.active_tab == "relatorios" else 0
+                disabled: root.active_tab != "relatorios"
+                ExplainLabel:
+                    text: "Diário da simulação sem chaves e status do aparelho. Automatizado não é validação física."
+                SectionTitle:
+                    text: "DIÁRIO E STATUS"
+                Button:
+                    text: "Exportar diário da simulação"
+                    size_hint_y: None
+                    height: dp(54)
+                    bold: True
+                    font_size: "15sp"
+                    background_normal: ""
+                    background_color: (0.45, 0.20, 0.85, 1)
+                    on_release: root.export_diary()
+
+                WrapLabel:
+                    text: root.status
+                    color: (0.78, 0.72, 0.92, 1)
+                    font_size: "11sp"
+
+            BoxLayout:
+                id: tab_config
+                orientation: "vertical"
+                spacing: dp(8)
+                size_hint_y: None
+                height: self.minimum_height if root.active_tab == "config" else dp(0)
+                opacity: 1 if root.active_tab == "config" else 0
+                disabled: root.active_tab != "config"
+                ExplainLabel:
+                    text: "Cole cada chave uma vez. Ela fica registrada só neste aparelho, mascarada; campo vazio preserva a salva."
+                SectionTitle:
+                    text: "CHAVES DE API REGISTRADAS NESTE APARELHO"
+
+                WrapLabel:
+                    text: "Cole uma vez: as chaves ficam registradas no espaço privado do ULTRON LAB e são salvas automaticamente ao sair do campo ou fechar o app, para reabrir sem digitar de novo. Campo vazio mantém a chave já salva; por segurança ela não volta a aparecer. Atenção: desinstalar o app ou limpar os dados apaga chaves, histórico e configurações deste aparelho. Sem criptografia nesta versão: sandbox privado 0600 e sem backup Android; apague as chaves quando quiser no botão abaixo."
+                    color: (0.78, 0.72, 0.92, 1)
+                    font_size: "11sp"
+
+                WrapLabel:
+                    text: root.key_status
+                    color: (0.45, 0.95, 0.65, 1)
+                    font_size: "12sp"
+
+                TextInput:
+                    id: gemini_key
+                    hint_text: "Chave Gemini (opcional)"
+                    password: True
+                    multiline: False
+                    use_bubble: True
+                    use_handles: True
+                    write_tab: False
+                    size_hint_y: None
+                    height: dp(48)
+                    padding: dp(12), dp(13)
+                    on_focus: root.ensure_visible(self) if self.focus else root.autosave_pending_keys()
+
+                TextInput:
+                    id: openrouter_key
+                    hint_text: "Chave OpenRouter (opcional)"
+                    password: True
+                    multiline: False
+                    use_bubble: True
+                    use_handles: True
+                    write_tab: False
+                    size_hint_y: None
+                    height: dp(48)
+                    padding: dp(12), dp(13)
+                    on_focus: root.ensure_visible(self) if self.focus else root.autosave_pending_keys()
+
+
+                TextInput:
+                    id: groq_key
+                    hint_text: "Chave Groq (opcional)"
+                    password: True
+                    multiline: False
+                    use_bubble: True
+                    use_handles: True
+                    write_tab: False
+                    size_hint_y: None
+                    height: dp(48)
+                    padding: dp(12), dp(13)
+                    on_focus: root.ensure_visible(self) if self.focus else root.autosave_pending_keys()
+
+                TextInput:
+                    id: brapi_key
+                    hint_text: "Chave brapi Multiativos (opcional)"
+                    password: True
+                    multiline: False
+                    use_bubble: True
+                    use_handles: True
+                    write_tab: False
+                    size_hint_y: None
+                    height: dp(48)
+                    padding: dp(12), dp(13)
+                    on_focus: root.ensure_visible(self) if self.focus else root.autosave_pending_keys()
+
+                TextInput:
+                    id: fred_key
+                    hint_text: "Chave FRED macro (opcional)"
+                    password: True
+                    multiline: False
+                    use_bubble: True
+                    use_handles: True
+                    write_tab: False
+                    size_hint_y: None
+                    height: dp(48)
+                    padding: dp(12), dp(13)
+                    on_focus: root.ensure_visible(self) if self.focus else root.autosave_pending_keys()
+
+                Button:
+                    text: "SALVAR CHAVES NO CELULAR"
+                    size_hint_y: None
+                    height: dp(46)
                     background_normal: ""
                     background_color: (0.25, 0.18, 0.45, 1)
-                    on_release: root.refresh_multiativos()
+                    on_release: root.save_provider_keys(gemini_key.text, openrouter_key.text, groq_key.text, brapi_key.text, fred_key.text)
 
-            SectionTitle:
-                id: sec_ia
-                text: "CENTRAL MULTI-IA  •  CONSULTIVA"
-
-            BoxLayout:
-                orientation: "vertical"
-                size_hint_y: None
-                height: self.minimum_height
-                padding: dp(10)
-                canvas.before:
-                    Color:
-                        rgba: (0.11, 0.07, 0.20, 1)
-                    RoundedRectangle:
-                        pos: self.pos
-                        size: self.size
-                        radius: [dp(10)]
-                    Color:
-                        rgba: (0.45, 0.25, 0.85, 0.55)
-                    Line:
-                        rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
-                        width: 1
-                WrapLabel:
-                    text: root.ai_status
-                    color: (0.90, 0.88, 0.97, 1)
-                    font_size: "12sp"
-
-            SectionTitle:
-                text: "CONFIGURAÇÕES DE INTELIGÊNCIA ARTIFICIAL"
-
-            WrapLabel:
-                text: "As chaves ficam no espaço privado do aplicativo e são salvas automaticamente ao sair do campo ou fechar o app. Campo vazio mantém a chave já salva; por segurança ela não volta a aparecer. Atenção: desinstalar o app ou limpar os dados apaga chaves, histórico e configurações deste aparelho. Sem criptografia nesta versão: sandbox privado 0600 e sem backup Android; apague as chaves quando quiser no botão abaixo."
-                color: (0.78, 0.72, 0.92, 1)
-                font_size: "11sp"
-
-            WrapLabel:
-                text: root.key_status
-                color: (0.45, 0.95, 0.65, 1)
-                font_size: "12sp"
-
-            TextInput:
-                id: gemini_key
-                hint_text: "Chave Gemini (opcional)"
-                password: True
-                multiline: False
-                use_bubble: True
-                use_handles: True
-                write_tab: False
-                size_hint_y: None
-                height: dp(48)
-                padding: dp(12), dp(13)
-                on_focus: root.ensure_visible(self) if self.focus else root.autosave_pending_keys()
-
-            TextInput:
-                id: openrouter_key
-                hint_text: "Chave OpenRouter (opcional)"
-                password: True
-                multiline: False
-                use_bubble: True
-                use_handles: True
-                write_tab: False
-                size_hint_y: None
-                height: dp(48)
-                padding: dp(12), dp(13)
-                on_focus: root.ensure_visible(self) if self.focus else root.autosave_pending_keys()
-
-
-            TextInput:
-                id: groq_key
-                hint_text: "Chave Groq (opcional)"
-                password: True
-                multiline: False
-                use_bubble: True
-                use_handles: True
-                write_tab: False
-                size_hint_y: None
-                height: dp(48)
-                padding: dp(12), dp(13)
-                on_focus: root.ensure_visible(self) if self.focus else root.autosave_pending_keys()
-
-            TextInput:
-                id: brapi_key
-                hint_text: "Chave brapi Multiativos (opcional)"
-                password: True
-                multiline: False
-                use_bubble: True
-                use_handles: True
-                write_tab: False
-                size_hint_y: None
-                height: dp(48)
-                padding: dp(12), dp(13)
-                on_focus: root.ensure_visible(self) if self.focus else root.autosave_pending_keys()
-
-            TextInput:
-                id: fred_key
-                hint_text: "Chave FRED macro (opcional)"
-                password: True
-                multiline: False
-                use_bubble: True
-                use_handles: True
-                write_tab: False
-                size_hint_y: None
-                height: dp(48)
-                padding: dp(12), dp(13)
-                on_focus: root.ensure_visible(self) if self.focus else root.autosave_pending_keys()
-
-            Button:
-                text: "SALVAR CHAVES NO CELULAR"
-                size_hint_y: None
-                height: dp(46)
-                background_normal: ""
-                background_color: (0.25, 0.18, 0.45, 1)
-                on_release: root.save_provider_keys(gemini_key.text, openrouter_key.text, groq_key.text, brapi_key.text, fred_key.text)
-
-            Button:
-                text: "APAGAR CHAVES DESTE APARELHO"
-                size_hint_y: None
-                height: dp(46)
-                background_normal: ""
-                background_color: (0.45, 0.18, 0.25, 1)
-                on_release: root.delete_provider_keys()
-
-            WrapLabel:
-                text: root.status
-                color: (0.78, 0.72, 0.92, 1)
-                font_size: "11sp"
+                Button:
+                    text: "APAGAR CHAVES DESTE APARELHO"
+                    size_hint_y: None
+                    height: dp(46)
+                    background_normal: ""
+                    background_color: (0.45, 0.18, 0.25, 1)
+                    on_release: root.delete_provider_keys()
 
             Widget:
                 id: keyboard_spacer
@@ -781,9 +894,10 @@ class RootUI(BoxLayout):
     badge_color = ListProperty([0.78, 0.72, 0.92, 1])
     error_text = StringProperty("")
     error_detail = StringProperty("")
-    active_tab = StringProperty("mercados")
-    tab_title = StringProperty(TAB_CONTENT["mercados"][0])
-    tab_text = StringProperty(TAB_CONTENT["mercados"][1])
+    active_tab = StringProperty("inicio")
+    active_subtab = StringProperty("mercados")
+    tab_title = StringProperty(tab_content("inicio")[0])
+    tab_text = StringProperty(tab_content("inicio")[1])
     risk_text = StringProperty("")
     history_text = StringProperty("Carregando histórico salvo...")
     opportunities_text = StringProperty("Carregando oportunidades salvas...")
@@ -843,9 +957,12 @@ class RootUI(BoxLayout):
         data = load_session(self.base_dir)
         if not data:
             return
-        if data.get("active_tab") in TAB_CONTENT:
-            self.active_tab = data["active_tab"]
-            self.tab_title, tab_text = TAB_CONTENT[self.active_tab]
+        if data.get("active_tab"):
+            saved = data["active_tab"]
+            self.active_tab = normalize_tab(saved)
+            if saved in TAB_CONTENT:
+                self.active_subtab = saved
+            self.tab_title, tab_text = tab_content(self.active_tab)
             self.tab_text = normalize_display_text(tab_text)
         if data.get("ai_status"):
             self.ai_status = normalize_display_text(data["ai_status"])
@@ -1095,9 +1212,26 @@ class RootUI(BoxLayout):
 
     # ---------- abas ----------
     def select_tab(self, name):
+        """Abas principais modernas + atalhos clássicos do Cripto.
+
+        Atalho antigo (Mercados/Radar/...) abre a aba Cripto e rola
+        até a caixa certa; aba principal troca a página inteira.
+        Nenhuma troca de aba altera motor, risco ou entradas.
+        """
+        if name in TAB_DEFS:
+            self.active_tab = name
+            self.tab_title, tab_text = tab_content(name)
+            self.tab_text = normalize_display_text(tab_text)
+            try:
+                self.ids.page_scroll.scroll_y = 1
+            except Exception:
+                pass
+            self._persist_session()
+            return
         if name not in TAB_CONTENT:
             return
-        self.active_tab = name
+        self.active_subtab = name
+        self.active_tab = normalize_tab(name)
         self.tab_title, tab_text = TAB_CONTENT[name]
         self.tab_text = normalize_display_text(tab_text)
         target = {

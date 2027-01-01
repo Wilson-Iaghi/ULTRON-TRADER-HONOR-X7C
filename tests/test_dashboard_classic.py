@@ -12,8 +12,9 @@ class DashboardClassicTests(unittest.TestCase):
                       "ATUALIZADO", "Exportar diário da simulação",
                       "Pausar monitoramento", "Iniciar monitoramento"):
             self.assertIn(label, MAIN)
-        self.assertLess(MAIN.index("Exportar diário da simulação"),
-                        MAIN.index("root.monitor_label"))
+        # Exportar saiu do topo: agora vive na aba Relatórios.
+        self.assertLess(MAIN.index("id: tab_relatorios"),
+                        MAIN.index("Exportar diário da simulação"))
         self.assertNotIn("CAIXA A+B SIMULADO", MAIN)
 
     def test_abas_classicas_e_secoes_preservadas(self):
@@ -23,9 +24,9 @@ class DashboardClassicTests(unittest.TestCase):
                       "RISCO E VARREDURA", "CENTRAL MULTI-IA",
                       "INDICADORES FASE 1", "MULTIATIVOS B3/ETF"):
             self.assertIn(label, MAIN)
-        # Risco logo apos painel das abas, antes do scanner.
-        self.assertLess(MAIN.index("id: sec_risco"),
-                        MAIN.index("id: sec_mercados"))
+        # Risco tem aba propria, depois da Central Multi-IA.
+        self.assertLess(MAIN.index("id: tab_risco"),
+                        MAIN.index("id: sec_risco"))
 
     def test_sem_modulo_honesto_e_paper_only(self):
         self.assertIn("ainda nao tem modulo", MAIN)
