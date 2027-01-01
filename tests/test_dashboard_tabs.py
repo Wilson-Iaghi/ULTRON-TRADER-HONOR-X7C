@@ -65,7 +65,7 @@ class DashboardTabsTests(unittest.TestCase):
         self.assertIn("nenhuma ordem real", MAIN)
         self.assertIn("Sentinel e Risk", MAIN)
         self.assertIn("certifi", SPEC)
-        self.assertIn("version = 1.4.7", SPEC)
+        self.assertIn("version = 1.4.8", SPEC)
         self.assertIn("package.name = ultronlab", SPEC)
 
 

@@ -1343,16 +1343,25 @@ class RootUI(BoxLayout):
             self.save_provider_keys(gemini, openrouter, groq, brapi, fred)
 
     def refresh_multiativos(self):
+        if getattr(self, "_multiativos_refreshing", False):
+            self.multiativos_text = "Atualização Multiativos já em andamento; aguarde concluir."
+            return
+        self._multiativos_refreshing = True
         self.multiativos_text = "Atualizando Multiativos B3/ETF (somente leitura)..."
+        def progress(index,total,symbol,state):
+            msg = f"Atualizando Multiativos {index}/{total}: {symbol} ({state})..."
+            Clock.schedule_once(lambda *_: setattr(self, "multiativos_text", msg))
         def work():
             try:
                 client = BrapiClient(read_credential(self.config_dir, "BRAPI_API_KEY"))
                 cache = JsonCache(os.path.join(self.base_dir, "multiativos_cache.json"))
-                scan = scan_universe(client, cache=cache)
+                scan = scan_universe(client, cache=cache, progress=progress)
                 macro = macro_snapshot(read_credential(self.config_dir, "FRED_API_KEY"))
                 text = format_multiativos(scan, macro)
             except Exception as exc:
                 text = format_multiativos() + "\nVETO: " + type(exc).__name__
+            finally:
+                self._multiativos_refreshing = False
             Clock.schedule_once(lambda *_: setattr(self, "multiativos_text", normalize_display_text(text)))
         threading.Thread(target=work, daemon=True).start()
 
