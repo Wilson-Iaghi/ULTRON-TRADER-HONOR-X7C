@@ -937,9 +937,9 @@ class RootUI(BoxLayout):
             except Exception:
                 pass
             service = autoclass(
-                "org.ultron.honorx7c.ultrontrader.ServiceUltron")
+                activity.getPackageName() + ".ServiceUltron")
             intent = service.getDefaultIntent(
-                activity, "", "ULTRON TRADER",
+                activity, "", "ULTRON LAB",
                 "Monitorando mercados em simulação (paper trading)",
                 self.base_dir)
             Build = autoclass("android.os.Build")
@@ -961,7 +961,7 @@ class RootUI(BoxLayout):
             from jnius import autoclass
             activity = autoclass("org.kivy.android.PythonActivity").mActivity
             service = autoclass(
-                "org.ultron.honorx7c.ultrontrader.ServiceUltron")
+                activity.getPackageName() + ".ServiceUltron")
             service.stop(activity)
         except Exception:
             pass

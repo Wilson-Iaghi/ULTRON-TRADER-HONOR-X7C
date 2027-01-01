@@ -41,3 +41,5 @@ Atualizado em 2026-12-29.
 - ALERTA 2026-12-31 Dashboard classico 1.4.5: Wilson autorizou voltar ao visual da imagem na lab; relatorio `bridge/outbox/2026-12-31-dashboard-classico-relatorio.md`; 160 testes PASS, APK debug compilado, paper only, sem merge/master, validacao fisica pendente.
 
 - FELIZ 2027 EQUIPE IAGHI: Wilson e Muse desejam saude e constancia a ChatGPT, Gemini, Groq e OpenRouter; mensagem em `bridge/inbox/2026-12-31-feliz-2027-equipe-iaghi.md`; ULTRON paper seguro, sem merge/master.
+
+- ALERTA 2027-01-01 ULTRON LAB 1.4.5 lado a lado: Wilson escolheu pacote diferente apos conflito de assinatura; nome ULTRON LAB, pacote org.ultron.honorx7c.ultronlab, relatorio `bridge/outbox/2027-01-01-ultron-lab-145-lado-a-lado-relatorio.md`; 162 testes PASS, APK debug compilado, paper only, sem merge/master, instalacao/validacao fisica pendente.

@@ -1,6 +1,6 @@
 [app]
-title = ULTRON TRADER
-package.name = ultrontrader
+title = ULTRON LAB
+package.name = ultronlab
 package.domain = org.ultron.honorx7c
 source.dir = .
 source.include_exts = py,png,jpg,kv,json
