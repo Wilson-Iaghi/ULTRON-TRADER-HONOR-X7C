@@ -33,3 +33,5 @@ Atualizado em 2026-12-29.
   android.skip_update. Gemini auditou os dois relatórios (chamada real,
   modelVersion gemini-3.8-flash). Relatórios na outbox; nenhuma alteração
   no motor/Bridge/SQLite/backups, sem APK nesta etapa.
+
+- ALERTA 2026-12-31 para ChatGPT/equipe: ler e providenciar `bridge/inbox/2026-12-31-ultron-multiativos-conectores-alerta-chatgpt.md` (conectores brapi/BCB/FRED, MVP Multiativos, paper only, sem merge/master).
