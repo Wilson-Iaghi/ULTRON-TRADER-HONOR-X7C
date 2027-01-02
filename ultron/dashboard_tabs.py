@@ -42,8 +42,8 @@ TAB_DEFS = {
         "label": "Cripto",
         "title": "Cripto — scanner e carteiras A/B",
         "explanation": (
-            "Scanner Binance, oportunidades, carteiras paper A/B, Money "
-            "Manager e indicadores. COMPRA no scanner não é ordem: só "
+            "Scanner Binance, tokens/memecoin analise paper leitura, "
+            "oportunidades, carteiras paper A/B, Money Manager e indicadores. COMPRA no scanner não é ordem: só "
             "vira entrada simulada se Sentinel e Risk aprovarem."
         ),
         "status_hint": "Status: VETO significa entrada simulada bloqueada.",
@@ -111,6 +111,7 @@ LEGACY_TAB_MAP = {
     "historico": "relatorios",
     "money": "cripto",
     "indicadores": "cripto",
+    "tokens": "cripto",
     "multiativos": "multiativos",
     "ia": "ia",
 }

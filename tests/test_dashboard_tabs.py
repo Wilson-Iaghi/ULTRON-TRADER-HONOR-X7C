@@ -36,7 +36,13 @@ class DashboardTabsTests(unittest.TestCase):
         self.assertLess(MAIN.index("id: sec_sessao"), pos["cripto"])
         self.assertLess(pos["cripto"], MAIN.index("id: sec_mercados"))
         self.assertLess(MAIN.index("id: sec_indicadores"),
+                        MAIN.index("id: sec_tokens"))
+        self.assertLess(MAIN.index("id: sec_tokens"),
                         pos["multiativos"])
+        self.assertIn("TOKENS/MEMECOIN", MAIN)
+        self.assertIn("root.refresh_tokens()", MAIN)
+        self.assertIn("root.tokens_text", MAIN)
+        self.assertEqual(normalize_tab("tokens"), "cripto")
         self.assertLess(pos["multiativos"], MAIN.index("id: sec_ia"))
         self.assertLess(pos["ia"], pos["risco"])
         self.assertLess(pos["risco"], MAIN.index("id: sec_risco"))
@@ -76,6 +82,7 @@ class DashboardTabsTests(unittest.TestCase):
         self.assertIn("content.add_widget(active, index=1)", MAIN)
         for handler in ("root.toggle_monitoring()",
                         "root.refresh_multiativos()",
+                        "root.refresh_tokens()",
                         "root.export_diary()",
                         "root.save_provider_keys("):
             self.assertIn(handler, MAIN)

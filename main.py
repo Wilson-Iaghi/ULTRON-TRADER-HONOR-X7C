@@ -37,6 +37,8 @@ from ultron.multiativos.scanner import scan_universe
 from ultron.multiativos.macro import macro_snapshot
 from ultron.multiativos.dashboard import format_multiativos
 from ultron.dashboard_tabs import TAB_DEFS, normalize_tab, tab_content
+from ultron.token_analysis import (
+    fetch_token_snapshots, format_token_scanner, rank_tokens)
 from kivy.utils import platform as kivy_platform
 
 
@@ -429,7 +431,7 @@ KV = """
                     cols: 3
                     spacing: dp(6)
                     size_hint_y: None
-                    height: dp(42)
+                    height: dp(90)
                     TabButton:
                         text: "Carteiras A/B"
                         background_color: (0.13, 0.10, 0.24, 1)
@@ -442,6 +444,10 @@ KV = """
                         text: "Indicadores"
                         background_color: (0.13, 0.10, 0.24, 1)
                         on_release: root.select_tab("indicadores")
+                    TabButton:
+                        text: "Tokens/Memecoin"
+                        background_color: (0.13, 0.10, 0.24, 1)
+                        on_release: root.select_tab("tokens")
 
                 SectionTitle:
                     id: sec_mercados
@@ -583,6 +589,40 @@ KV = """
                         text: root.indicators_text
                         color: (0.90, 0.88, 0.97, 1)
                         font_size: "12sp"
+
+                SectionTitle:
+                    id: sec_tokens
+                    text: "TOKENS/MEMECOIN  •  ANÁLISE PAPER LEITURA"
+
+                BoxLayout:
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height
+                    padding: dp(10)
+                    spacing: dp(8)
+                    canvas.before:
+                        Color:
+                            rgba: (0.11, 0.07, 0.20, 1)
+                        RoundedRectangle:
+                            pos: self.pos
+                            size: self.size
+                            radius: [dp(10)]
+                        Color:
+                            rgba: (0.45, 0.25, 0.85, 0.55)
+                        Line:
+                            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
+                            width: 1
+                    WrapLabel:
+                        text: root.tokens_text
+                        color: (0.90, 0.88, 0.97, 1)
+                        font_size: "12sp"
+                    Button:
+                        text: "ATUALIZAR TOKENS (LEITURA)"
+                        size_hint_y: None
+                        height: dp(44)
+                        background_normal: ""
+                        background_color: (0.25, 0.18, 0.45, 1)
+                        on_release: root.refresh_tokens()
 
             BoxLayout:
                 id: tab_multiativos
@@ -883,6 +923,13 @@ TAB_CONTENT = {
         "Scanner Multiativos Fase 1 somente leitura na secao propria "
         "abaixo, isolado das carteiras cripto A/B e sem ordem real.",
     ),
+    "tokens": (
+        "Tokens/Memecoin — análise paper",
+        "Scanner de tokens/memecoin somente leitura na secao propria "
+        "abaixo: checklist pre-entrada, simulacao de saida/custo e "
+        "score de liquidez. Sem compra real, sem seed, sem copy "
+        "trade; fonte sem comprovacao gera VETO fail-closed.",
+    ),
     "indicadores": (
         "Indicadores Fase 1",
         "SuperTrend, RSI, EMA200, ADX e ATR consultivos na secao "
@@ -928,6 +975,7 @@ class RootUI(BoxLayout):
         "Indicadores Fase 1 aguardando primeira coleta.")
     multiativos_text = StringProperty(format_multiativos())
     session_text = StringProperty("Carregando sessão paper A/B...")
+    tokens_text = StringProperty(format_token_scanner())
     entries_label = StringProperty("PAUSAR ENTRADAS (MODO HÍBRIDO)")
     monitor_label = StringProperty("Iniciar monitoramento")
     key_status = StringProperty("")
@@ -1302,6 +1350,7 @@ class RootUI(BoxLayout):
             "dex": "tab_panel",
             "multiativos": "sec_multiativos",
             "indicadores": "sec_indicadores",
+            "tokens": "sec_tokens",
             "oportunidades": "sec_oportunidades",
             "operacoes": "sec_historico",
             "historico": "sec_historico",
@@ -1424,6 +1473,36 @@ class RootUI(BoxLayout):
             finally:
                 self._multiativos_refreshing = False
             Clock.schedule_once(lambda *_: setattr(self, "multiativos_text", normalize_display_text(text)))
+        threading.Thread(target=work, daemon=True).start()
+
+    def refresh_tokens(self):
+        """Tokens/memecoin: leitura publica, analise paper, sem ordem."""
+        if getattr(self, "_tokens_refreshing", False):
+            self.tokens_text = (
+                "Atualização de tokens já em andamento; aguarde concluir.")
+            return
+        self._tokens_refreshing = True
+        self.tokens_text = (
+            "Atualizando tokens/memecoin (somente leitura paper)...")
+
+        def work():
+            try:
+                fetched = fetch_token_snapshots()
+                result = rank_tokens(fetched.get("tokens") or [])
+                text = format_token_scanner(result)
+                errors = fetched.get("errors") or []
+                if errors:
+                    text += "\nVETO leitura: " + ", ".join(errors)
+                if not result.get("ranking"):
+                    text += "\nVETO: nenhum token lido; sem preco inventado."
+            except Exception as exc:
+                text = format_token_scanner() + "\nVETO: " + type(exc).__name__
+            finally:
+                self._tokens_refreshing = False
+            Clock.schedule_once(
+                lambda *_: setattr(
+                    self, "tokens_text", normalize_display_text(text)))
+
         threading.Thread(target=work, daemon=True).start()
 
     # ---------- exportar diário ----------
