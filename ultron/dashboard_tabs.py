@@ -19,6 +19,7 @@ TAB_ORDER = (
 TAB_DEFS = {
     "inicio": {
         "label": "Início",
+        "emoji": "",
         "title": "Início — visão geral",
         "explanation": (
             "Resumo do paper trading: saldo simulado A+B, PNL do dia, "
@@ -29,6 +30,7 @@ TAB_DEFS = {
     },
     "sessao": {
         "label": "Sessão",
+        "emoji": "",
         "title": "Sessão — A/B consolidado paper",
         "explanation": (
             "Saldo, PnL, posições, wins/losses e bloqueios das "
@@ -40,6 +42,7 @@ TAB_DEFS = {
     },
     "cripto": {
         "label": "Cripto",
+        "emoji": "",
         "title": "Cripto — scanner e carteiras A/B",
         "explanation": (
             "Scanner Binance, tokens/memecoin analise paper leitura, "
@@ -50,6 +53,7 @@ TAB_DEFS = {
     },
     "multiativos": {
         "label": "Multiativos",
+        "emoji": "",
         "title": "Multiativos — B3/ETF somente leitura",
         "explanation": (
             "Scanner B3/ETF isolado das carteiras cripto, com macro "
@@ -60,6 +64,7 @@ TAB_DEFS = {
     },
     "ia": {
         "label": "IA",
+        "emoji": "",
         "title": "IA — Central Multi-IA consultiva",
         "explanation": (
             "Gemini, OpenRouter e Groq opinam e registram histórico. "
@@ -70,6 +75,7 @@ TAB_DEFS = {
     },
     "risco": {
         "label": "Risco",
+        "emoji": "",
         "title": "Risco — limites e varredura",
         "explanation": (
             "Tetos das carteiras A/B, posições, valor por posição, "
@@ -80,6 +86,7 @@ TAB_DEFS = {
     },
     "config": {
         "label": "Config",
+        "emoji": "",
         "title": "Config — chaves registradas neste aparelho",
         "explanation": (
             "Cole cada chave uma vez: ela fica salva no espaço privado "
@@ -90,6 +97,7 @@ TAB_DEFS = {
     },
     "relatorios": {
         "label": "Relatórios",
+        "emoji": "",
         "title": "Relatórios — diário e histórico",
         "explanation": (
             "Exporte o diário da simulação sem chaves e acompanhe o "

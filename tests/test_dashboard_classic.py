@@ -7,9 +7,9 @@ MAIN = pathlib.Path(__file__).resolve().parents[1].joinpath(
 
 
 class DashboardClassicTests(unittest.TestCase):
-    def test_topo_classico_quatro_cards_e_botoes(self):
-        for label in ("SALDO SIMULADO A+B", "PNL DO DIA", "POSIÇÃO",
-                      "ATUALIZADO", "Exportar diário da simulação",
+    def test_topo_tabela_informacoes_e_botoes(self):
+        for label in ("INFORMAÇÕES DA SESSÃO", "Saldo simulado A+B", "PNL do dia", "Posição",
+                      "Atualizado", "TableCell", "ultron_logo.png", "Exportar diário da simulação",
                       "Pausar monitoramento", "Iniciar monitoramento"):
             self.assertIn(label, MAIN)
         # Exportar saiu do topo: agora vive na aba Relatórios.
@@ -18,9 +18,9 @@ class DashboardClassicTests(unittest.TestCase):
         self.assertNotIn("CAIXA A+B SIMULADO", MAIN)
 
     def test_abas_classicas_e_secoes_preservadas(self):
-        for label in ("Mercados", "Radar", "Smart Money", "DEX Trending",
+        for label in ("Mercados", "Radar", "Smart Money", "DEX",
                       "ULTRON IA", "Multiativos", "Carteiras A/B",
-                      "Money Manager", "Indicadores",
+                      "Money Mgr", "Indicadores",
                       "RISCO E VARREDURA", "CENTRAL MULTI-IA",
                       "INDICADORES FASE 1", "MULTIATIVOS B3/ETF"):
             self.assertIn(label, MAIN)

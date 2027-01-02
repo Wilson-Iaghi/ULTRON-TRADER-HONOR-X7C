@@ -109,6 +109,24 @@ KV = """
     font_size: "12sp"
     bold: True
 
+<TableCell@Label>:
+    color: (0.82, 0.78, 0.94, 1)
+    font_size: "12sp"
+    bold: True
+    halign: "left"
+    valign: "middle"
+    text_size: self.width - dp(16), None
+    padding: dp(8), 0
+
+<TableValue@Label>:
+    color: (1, 1, 1, 1)
+    font_size: "13sp"
+    bold: True
+    halign: "right"
+    valign: "middle"
+    text_size: self.width - dp(16), None
+    padding: dp(8), 0
+
 <ExplainLabel@WrapLabel>:
     color: (0.82, 0.78, 0.94, 1)
     font_size: "12sp"
@@ -139,12 +157,12 @@ KV = """
 
             BoxLayout:
                 size_hint_y: None
-                height: dp(56)
+                height: dp(68)
                 spacing: dp(10)
                 Image:
-                    source: "assets/ultron_icon.png"
+                    source: "assets/ultron_logo.png"
                     size_hint: None, None
-                    size: dp(52), dp(52)
+                    size: dp(64), dp(64)
                     allow_stretch: True
                     keep_ratio: True
                 BoxLayout:
@@ -269,42 +287,50 @@ KV = """
                             rounded_rectangle: (self.x, self.y, self.width, self.height, dp(17))
                             width: 1
 
+                SectionTitle:
+                    text: "INFORMAÇÕES DA SESSÃO"
                 GridLayout:
                     cols: 2
-                    spacing: dp(6)
+                    spacing: dp(2)
                     size_hint_y: None
-                    height: root.card_height * 2 + dp(6)
-                    InfoCard:
-                        height: root.card_height
-                        CardTitle:
-                            text: "SALDO SIMULADO A+B"
-                        CardValue:
-                            text: root.equity
-                    InfoCard:
-                        height: root.card_height
-                        CardTitle:
-                            text: "PNL DO DIA"
-                        CardValue:
-                            text: root.pnl_day
-                            color: root.pnl_color
-                    InfoCard:
-                        height: root.card_height
-                        CardTitle:
-                            text: "POSIÇÃO"
-                        Label:
-                            text: root.position_text
-                            color: (1, 1, 1, 1)
-                            bold: True
-                            font_size: "12sp"
-                            halign: "left"
-                            valign: "top"
-                            text_size: self.size
-                    InfoCard:
-                        height: root.card_height
-                        CardTitle:
-                            text: "ATUALIZADO"
-                        CardValue:
-                            text: root.updated_at
+                    height: dp(216)
+                    canvas.before:
+                        Color:
+                            rgba: (0.11, 0.07, 0.20, 1)
+                        RoundedRectangle:
+                            pos: self.pos
+                            size: self.size
+                            radius: [dp(10)]
+                        Color:
+                            rgba: (0.45, 0.25, 0.85, 0.55)
+                        Line:
+                            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
+                            width: 1
+                    TableCell:
+                        text: "Saldo simulado A+B"
+                    TableValue:
+                        text: root.equity
+                    TableCell:
+                        text: "PNL do dia"
+                    TableValue:
+                        text: root.pnl_day
+                        color: root.pnl_color
+                    TableCell:
+                        text: "Posição"
+                    TableValue:
+                        text: root.position_text
+                    TableCell:
+                        text: "Atualizado"
+                    TableValue:
+                        text: root.updated_at
+                    TableCell:
+                        text: "Modo"
+                    TableValue:
+                        text: "Paper trading — sem ordem real"
+                    TableCell:
+                        text: "Proteção"
+                    TableValue:
+                        text: "Sentinel + Risk soberanos"
                 BoxLayout:
                     orientation: "vertical"
                     size_hint_y: None
@@ -415,7 +441,7 @@ KV = """
                         background_color: (0.45, 0.20, 0.85, 1) if root.active_subtab == "smart" else (0.13, 0.10, 0.24, 1)
                         on_release: root.select_tab("smart")
                     TabButton:
-                        text: "DEX Trending"
+                        text: "DEX"
                         background_color: (0.45, 0.20, 0.85, 1) if root.active_subtab == "dex" else (0.13, 0.10, 0.24, 1)
                         on_release: root.select_tab("dex")
                     TabButton:
@@ -437,7 +463,7 @@ KV = """
                         background_color: (0.13, 0.10, 0.24, 1)
                         on_release: root.select_tab("operacoes")
                     TabButton:
-                        text: "Money Manager"
+                        text: "Money Mgr"
                         background_color: (0.13, 0.10, 0.24, 1)
                         on_release: root.select_tab("money")
                     TabButton:
@@ -445,7 +471,7 @@ KV = """
                         background_color: (0.13, 0.10, 0.24, 1)
                         on_release: root.select_tab("indicadores")
                     TabButton:
-                        text: "Tokens/Memecoin"
+                        text: "Tokens"
                         background_color: (0.13, 0.10, 0.24, 1)
                         on_release: root.select_tab("tokens")
 
@@ -771,7 +797,7 @@ KV = """
                     text: "CHAVES DE API REGISTRADAS NESTE APARELHO"
 
                 WrapLabel:
-                    text: "Cole uma vez: as chaves ficam registradas no espaço privado do ULTRON LAB e são salvas automaticamente ao sair do campo ou fechar o app, para reabrir sem digitar de novo. Campo vazio mantém a chave já salva; por segurança ela não volta a aparecer. Atenção: desinstalar o app ou limpar os dados apaga chaves, histórico e configurações deste aparelho. Sem criptografia nesta versão: sandbox privado 0600 e sem backup Android; apague as chaves quando quiser no botão abaixo."
+                    text: "Cole uma vez: as chaves ficam registradas no espaço privado do ULTRON LAB2 e são salvas automaticamente ao sair do campo ou fechar o app, para reabrir sem digitar de novo. Campo vazio mantém a chave já salva; por segurança ela não volta a aparecer. Atenção: desinstalar o app ou limpar os dados apaga chaves, histórico e configurações deste aparelho. Sem criptografia nesta versão: sandbox privado 0600 e sem backup Android; apague as chaves quando quiser no botão abaixo."
                     color: (0.78, 0.72, 0.92, 1)
                     font_size: "11sp"
 
@@ -1088,7 +1114,13 @@ class RootUI(BoxLayout):
                 + ". Para não ser interrompido pelo Xiaomi/HyperOS, "
                 "permita notificações e retire a otimização de bateria "
                 "do ULTRON nas configurações do aparelho.")
-            self._start_android_service()
+            if not self._start_android_service():
+                # Android 14+/desktop: retoma na thread local.
+                self._generation += 1
+                self.worker = threading.Thread(
+                    target=self._loop, args=(self._generation,),
+                    daemon=True)
+                self.worker.start()
         self._last_runtime_cycle = state.get("last_cycle_at")
 
     def _poll_runtime(self, _dt):
@@ -1116,6 +1148,21 @@ class RootUI(BoxLayout):
             return False
         try:
             from jnius import autoclass
+            # Android 14+ (targetSdk 34): servico foreground sem
+            # android:foregroundServiceType no manifesto lanca
+            # MissingForegroundServiceTypeException no processo do
+            # servico e o app fecha ao tocar Iniciar (relato Wilson
+            # LAB2 1.5.1). O template p4a desta versao nao emite o
+            # tipo; ate corrigir o manifesto, nao iniciar o servico
+            # no SDK>=34: o chamador cai para a thread no processo
+            # (monitoramento com o app aberto, sem crash).
+            Build = autoclass("android.os.Build")
+            if Build.VERSION.SDK_INT >= 34:
+                self.error_detail = (
+                    "Android 14+: servico em segundo plano suspenso "
+                    "nesta versao (manifesto sem foregroundServiceType); "
+                    "monitoramento roda com o app aberto.")
+                return False
             activity = autoclass("org.kivy.android.PythonActivity").mActivity
             # Notificação persistente exige permissão no Android 13+.
             try:
@@ -1128,7 +1175,7 @@ class RootUI(BoxLayout):
             service = autoclass(
                 activity.getPackageName() + ".ServiceUltron")
             intent = service.getDefaultIntent(
-                activity, "", "ULTRON LAB",
+                activity, "", "ULTRON LAB2",
                 "Monitorando mercados em simulação (paper trading)",
                 self.base_dir)
             Build = autoclass("android.os.Build")
@@ -1554,7 +1601,11 @@ class RootUI(BoxLayout):
         self._persist_session()
         if self._start_android_service():
             return
-        # Desktop/teste: thread local (Android usa o serviço).
+        # Desktop/teste e Android 14+ (sem tipo foreground no
+        # manifesto): thread local, monitoramento com app aberto.
+        self.status = (
+            "Robô ligado em simulação (paper trading), monitorando "
+            "com o app aberto nesta versão. Nenhuma ordem real.")
         self.worker = threading.Thread(
             target=self._loop, args=(generation,), daemon=True)
         self.worker.start()

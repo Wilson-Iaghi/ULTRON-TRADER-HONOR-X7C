@@ -30,8 +30,8 @@ class DashboardTabsTests(unittest.TestCase):
         pos = {name: MAIN.index(f'id: tab_{name}') for name in TAB_ORDER}
         # Ordem física das páginas no KV (Config pode vir após
         # Relatórios; visibilidade é pela aba ativa, não pela ordem).
-        self.assertLess(pos["inicio"], MAIN.index("SALDO SIMULADO A+B"))
-        self.assertLess(MAIN.index("SALDO SIMULADO A+B"), pos["sessao"])
+        self.assertLess(pos["inicio"], MAIN.index("Saldo simulado A+B"))
+        self.assertLess(MAIN.index("Saldo simulado A+B"), pos["sessao"])
         self.assertLess(pos["sessao"], MAIN.index("id: sec_sessao"))
         self.assertLess(MAIN.index("id: sec_sessao"), pos["cripto"])
         self.assertLess(pos["cripto"], MAIN.index("id: sec_mercados"))
@@ -91,8 +91,11 @@ class DashboardTabsTests(unittest.TestCase):
         self.assertIn("nenhuma ordem real", MAIN)
         self.assertIn("Sentinel e Risk", MAIN)
         self.assertIn("certifi", SPEC)
-        self.assertIn("version = 1.5.0", SPEC)
-        self.assertIn("package.name = ultronlab", SPEC)
+        self.assertIn("version = 1.5.2", SPEC)
+        self.assertIn("assets/ultron_logo.png", MAIN)
+        self.assertIn("INFORMAÇÕES DA SESSÃO", MAIN)
+        self.assertIn("TableCell", MAIN)
+        self.assertIn("package.name = ultronlab2", SPEC)
 
 
 if __name__ == "__main__":

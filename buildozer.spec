@@ -1,14 +1,14 @@
 [app]
-title = ULTRON LAB
-package.name = ultronlab
+title = ULTRON LAB2
+package.name = ultronlab2
 package.domain = org.ultron.honorx7c
 source.dir = .
 source.include_exts = py,png,jpg,kv,json
-version = 1.5.0
+version = 1.5.2
 p4a.branch = v2024.01.21
 requirements = python3,kivy,certifi
 orientation = portrait
-icon.filename = assets/ultron_icon.png
+icon.filename = assets/ultron_logo.png
 fullscreen = 0
 android.permissions = INTERNET,ACCESS_NETWORK_STATE,FOREGROUND_SERVICE,FOREGROUND_SERVICE_DATA_SYNC,POST_NOTIFICATIONS,WAKE_LOCK
 services = ultron:service_main.py:foreground:sticky

@@ -7,10 +7,16 @@ aqui: apenas normalizacao de texto e metricas responsivas em dp.
 
 import re
 
+# Fonte padrao do Kivy (Roboto) nao tem glifos de emoji: no Android
+# eles viram caixas (tofu). Remover pictogramas do texto dinamico.
+_PICTOGRAPH = re.compile(
+    "[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]")
+
 
 def normalize_display_text(value):
     """Converte quebras literais em quebras reais para exibicao."""
     text = "" if value is None else str(value)
+    text = _PICTOGRAPH.sub("", text)
     text = (
         text.replace("\\r\\n", "\n")
         .replace("\\n", "\n")
@@ -18,7 +24,7 @@ def normalize_display_text(value):
         .replace("\r\n", "\n")
         .replace("\r", "\n")
     )
-    text = "\n".join(line.rstrip() for line in text.split("\n"))
+    text = "\n".join(line.strip() for line in text.split("\n"))
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip("\n")
 
