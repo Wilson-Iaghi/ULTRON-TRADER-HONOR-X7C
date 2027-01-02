@@ -10,7 +10,7 @@ class SideBySidePackageTests(unittest.TestCase):
         self.assertIn("title = ULTRON LAB", spec)
         self.assertIn("package.name = ultronlab", spec)
         self.assertIn("package.domain = org.ultron.honorx7c", spec)
-        self.assertIn("version = 1.4.9", spec)
+        self.assertIn("version = 1.5.0", spec)
 
     def test_foreground_service_uses_installed_package(self):
         main = (ROOT / "main.py").read_text(encoding="utf-8")

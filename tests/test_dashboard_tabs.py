@@ -10,14 +10,14 @@ SPEC = (ROOT / "buildozer.spec").read_text(encoding="utf-8")
 
 
 class DashboardTabsTests(unittest.TestCase):
-    def test_sete_abas_na_ordem_pedida(self):
+    def test_oito_abas_na_ordem_pedida(self):
         self.assertEqual(
             TAB_ORDER,
-            ("inicio", "cripto", "multiativos", "ia", "risco",
+            ("inicio", "sessao", "cripto", "multiativos", "ia", "risco",
              "config", "relatorios"))
         self.assertEqual(
             [TAB_DEFS[name]["label"] for name in TAB_ORDER],
-            ["Início", "Cripto", "Multiativos", "IA", "Risco",
+            ["Início", "Sessão", "Cripto", "Multiativos", "IA", "Risco",
              "Config", "Relatórios"])
         for name in TAB_ORDER:
             self.assertIn(f'id: tab_{name}', MAIN)
@@ -31,7 +31,9 @@ class DashboardTabsTests(unittest.TestCase):
         # Ordem física das páginas no KV (Config pode vir após
         # Relatórios; visibilidade é pela aba ativa, não pela ordem).
         self.assertLess(pos["inicio"], MAIN.index("SALDO SIMULADO A+B"))
-        self.assertLess(MAIN.index("SALDO SIMULADO A+B"), pos["cripto"])
+        self.assertLess(MAIN.index("SALDO SIMULADO A+B"), pos["sessao"])
+        self.assertLess(pos["sessao"], MAIN.index("id: sec_sessao"))
+        self.assertLess(MAIN.index("id: sec_sessao"), pos["cripto"])
         self.assertLess(pos["cripto"], MAIN.index("id: sec_mercados"))
         self.assertLess(MAIN.index("id: sec_indicadores"),
                         pos["multiativos"])
@@ -82,7 +84,7 @@ class DashboardTabsTests(unittest.TestCase):
         self.assertIn("nenhuma ordem real", MAIN)
         self.assertIn("Sentinel e Risk", MAIN)
         self.assertIn("certifi", SPEC)
-        self.assertIn("version = 1.4.9", SPEC)
+        self.assertIn("version = 1.5.0", SPEC)
         self.assertIn("package.name = ultronlab", SPEC)
 
 

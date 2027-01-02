@@ -178,6 +178,10 @@ KV = """
                     background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "inicio" else (0.13, 0.10, 0.24, 1)
                     on_release: root.select_tab("inicio")
                 TabButton:
+                    text: "Sessão"
+                    background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "sessao" else (0.13, 0.10, 0.24, 1)
+                    on_release: root.select_tab("sessao")
+                TabButton:
                     text: "Cripto"
                     background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "cripto" else (0.13, 0.10, 0.24, 1)
                     on_release: root.select_tab("cripto")
@@ -201,7 +205,6 @@ KV = """
                     text: "Relatórios"
                     background_color: (0.45, 0.20, 0.85, 1) if root.active_tab == "relatorios" else (0.13, 0.10, 0.24, 1)
                     on_release: root.select_tab("relatorios")
-                Widget:
 
             BoxLayout:
                 id: tab_panel
@@ -350,6 +353,39 @@ KV = """
                     background_normal: ""
                     background_color: (0.35, 0.22, 0.55, 1)
                     on_release: root.toggle_entries()
+
+            BoxLayout:
+                id: tab_sessao
+                orientation: "vertical"
+                spacing: dp(8)
+                size_hint_y: None
+                height: self.minimum_height
+                ExplainLabel:
+                    text: "Sessão paper A/B consolidada. Alerta só avisa, filtro horário/evento só veta, nenhuma ordem real."
+                SectionTitle:
+                    id: sec_sessao
+                    text: "SESSÃO A/B  •  PAPER"
+                BoxLayout:
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height
+                    padding: dp(10)
+                    canvas.before:
+                        Color:
+                            rgba: (0.11, 0.07, 0.20, 1)
+                        RoundedRectangle:
+                            pos: self.pos
+                            size: self.size
+                            radius: [dp(10)]
+                        Color:
+                            rgba: (0.45, 0.25, 0.85, 0.55)
+                        Line:
+                            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
+                            width: 1
+                    WrapLabel:
+                        text: root.session_text
+                        color: (0.90, 0.88, 0.97, 1)
+                        font_size: "12sp"
 
             BoxLayout:
                 id: tab_cripto
@@ -891,6 +927,7 @@ class RootUI(BoxLayout):
     indicators_text = StringProperty(
         "Indicadores Fase 1 aguardando primeira coleta.")
     multiativos_text = StringProperty(format_multiativos())
+    session_text = StringProperty("Carregando sessão paper A/B...")
     entries_label = StringProperty("PAUSAR ENTRADAS (MODO HÍBRIDO)")
     monitor_label = StringProperty("Iniciar monitoramento")
     key_status = StringProperty("")
@@ -1084,6 +1121,11 @@ class RootUI(BoxLayout):
                             else "pausadas por você; análise continua."))
 
     def _refresh_history(self, prices=None, universe="", ranking=""):
+        try:
+            self.session_text = normalize_display_text(
+                self.engine.session_text())
+        except Exception:
+            pass
         self.history_text = normalize_display_text(format_ab(
             self.engine.ab_summary(), prices=prices or {},
             universe=universe, ranking=ranking))
@@ -1217,7 +1259,7 @@ class RootUI(BoxLayout):
             return
         content = ids.page_content
         pages = {}
-        for name in ("inicio", "cripto", "multiativos", "ia", "risco",
+        for name in ("inicio", "sessao", "cripto", "multiativos", "ia", "risco",
                      "config", "relatorios"):
             widget = ids.get("tab_" + name)
             if widget is not None:

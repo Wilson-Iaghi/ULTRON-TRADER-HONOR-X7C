@@ -7,6 +7,7 @@ Paper trading somente; nenhuma aba libera entrada ou ordem real.
 
 TAB_ORDER = (
     "inicio",
+    "sessao",
     "cripto",
     "multiativos",
     "ia",
@@ -25,6 +26,17 @@ TAB_DEFS = {
             "controlar o monitoramento. Nenhuma ordem real é enviada."
         ),
         "status_hint": "Status: confira o selo Monitorando/Pausado no topo.",
+    },
+    "sessao": {
+        "label": "Sessão",
+        "title": "Sessão — A/B consolidado paper",
+        "explanation": (
+            "Saldo, PnL, posições, wins/losses e bloqueios das "
+            "carteiras A/B, sinais registrados, alertas pendentes e "
+            "filtro de horário/evento. Alerta só avisa; filtro só "
+            "veta; nada aqui executa ordem."
+        ),
+        "status_hint": "Status: VETO de sessão bloqueia entrada simulada.",
     },
     "cripto": {
         "label": "Cripto",

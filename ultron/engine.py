@@ -17,6 +17,10 @@ from ultron.indicators import evaluate_market_state, format_dashboard
 from ultron.indicators.adx import adx_value
 from ultron.indicators.atr import atr_value
 from ultron.indicators.rsi import rsi_value
+from ultron.signal_envelope import SignalEnvelope, SignalRegistry
+from ultron.session_filters import SessionFilter
+from ultron.pending_alerts import PendingAlerts
+from ultron.session_dashboard import format_session
 
 # Trava no núcleo, não só na interface: este motor nunca envia ordem real.
 PAPER_ONLY = True
@@ -94,7 +98,8 @@ class UltronEngine:
     def __init__(self, sentinel_fn=None, risk_fn=None, portfolio=None,
                  portfolio_path=None, ab_path=None, ab=None,
                  opportunities_path=None, batch_size=30,
-                 indicator_config=None):
+                 indicator_config=None, session_filter=None,
+                 clock_fn=None):
         # Injetáveis para teste; padrão é a camada de segurança real.
         self._sentinel_fn = sentinel_fn or sentinel_check
         self._risk_fn = risk_fn or size_position
@@ -133,6 +138,24 @@ class UltronEngine:
             [], config=indicator_config)
         self.last_market_success_at = None  # epoch da última coleta válida
         self.last_network_error = None
+        # Conceitos limpos X-Bot (paper): envelope idempotente, filtro
+        # horario/evento somente veto e alertas que so avisam.
+        # Padrao sem bloqueio = comportamento anterior preservado.
+        self.session_filter = session_filter or SessionFilter()
+        self._clock_fn = clock_fn or time.time
+        self.signal_registry = SignalRegistry()
+        self.pending_alerts = PendingAlerts()
+        self._alerts_fired = []
+
+    def session_text(self):
+        decision = self.session_filter.evaluate(self._clock_fn())
+        return format_session(
+            self.ab.summary(self._prices),
+            filter_text=self.session_filter.describe(),
+            filter_decision=decision,
+            signals=len(self.signal_registry),
+            alerts_pending=self.pending_alerts.pending_count(),
+            alerts_fired=[a.to_dict() for a in self._alerts_fired[-5:]])
 
     # Estado vive no Paper Portfolio; propriedades mantêm a API antiga.
     @property
@@ -517,6 +540,32 @@ class UltronEngine:
             if sig.get("buy") is True
         ]
         candidates.sort(key=lambda x: (x[2]["score"], x[3]), reverse=True)
+        # Envelope padronizado idempotente por candle: reprocessar o
+        # mesmo sinal nao duplica registro nem entrada.
+        for symbol, row, sig, _change in candidates:
+            try:
+                self.signal_registry.register(SignalEnvelope(
+                    symbol, direction="long", timeframe="15m",
+                    source="ultron-scanner", score=sig.get("score"),
+                    candle_id=row[0], created_at=self._clock_fn()))
+            except Exception:
+                pass  # envelope falhar nao libera nada
+        # Alertas pendentes: so avisam, sem autoridade de execucao.
+        fired = self.pending_alerts.evaluate_all(
+            prices=self._prices, now=self._clock_fn())
+        if fired:
+            self._alerts_fired.extend(fired)
+            events.extend("ALERTA %s %s" % (a.symbol, a.kind)
+                          for a in fired)
+        # Filtro horario/evento: somente veto adicional fail-closed.
+        decision = self.session_filter.evaluate(self._clock_fn())
+        if not decision["allowed"]:
+            for symbol, _row, _sig, _change in candidates:
+                self.opportunities.set_state(
+                    symbol, "BLOQUEADA",
+                    "veto de sessao: " + decision["reason"])
+            return " • ".join(events + [
+                "Veto de sessão: " + decision["reason"]])
         if not self.entries_enabled:
             for symbol, _row, _sig, _change in candidates:
                 self.opportunities.set_state(
